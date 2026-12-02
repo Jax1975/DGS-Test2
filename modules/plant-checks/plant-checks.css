@@ -1,0 +1,18 @@
+/* Standalone DGS PUWER Plant Checks form styles. Prefix pc- avoids host-app collisions. */
+.pc-module{font-family:Arial,Helvetica,sans-serif;color:#17212b;max-width:1000px;margin:0 auto;padding:16px}
+.pc-heading{padding:10px 2px 18px}.pc-eyebrow{font-size:11px;font-weight:700;letter-spacing:.12em;color:#667788;margin:0 0 6px}
+.pc-heading h1{font-size:26px;margin:0 0 8px}.pc-intro,.pc-help{color:#657383;line-height:1.5;margin:0 0 14px}
+.pc-card{background:#fff;border:1px solid #dce2e8;border-radius:12px;padding:18px;margin:0 0 14px;box-shadow:0 2px 8px #1020300a}
+.pc-card h2{font-size:18px;margin:0 0 14px}.pc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pc-grid label,.pc-defect-extra label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.pc-grid input,.pc-grid select,.pc-defect-extra textarea,.pc-defect-row input{width:100%;box-sizing:border-box;border:1px solid #cbd3dc;border-radius:7px;padding:10px;font:inherit;font-weight:400;background:#fff;color:#17212b}
+.pc-check{border-top:1px solid #e8edf1;padding:14px 0}.pc-check:first-child{border-top:0}
+.pc-check-title{display:flex;gap:10px;align-items:flex-start;line-height:1.45}.pc-check-title span{background:#e9eee9;border-radius:6px;padding:3px 8px;font-weight:700;font-size:12px}
+.pc-check-title strong{font-size:14px;font-weight:600}.pc-choice-row{display:flex;gap:8px;margin:12px 0 4px}
+.pc-choice{cursor:pointer}.pc-choice input{position:absolute;opacity:0;pointer-events:none}.pc-choice span{display:inline-block;border:1px solid #cbd3dc;border-radius:7px;padding:8px 18px;font-size:13px;font-weight:700;min-width:48px;text-align:center}
+.pc-choice.is-ok span{background:#e5f5e9;border-color:#38965a;color:#176b35}.pc-choice.is-defect span{background:#fde9e7;border-color:#d45b51;color:#a52d24}.pc-choice.is-na span{background:#e9eee9;border-color:#8996a3;color:#465361}
+.pc-defect-extra{padding:10px;background:#fff8f6;border:1px solid #f0d6d1;border-radius:8px}.pc-defect-extra[hidden]{display:none}.pc-defect-extra textarea{min-height:68px;resize:vertical}
+.pc-file-label{margin-top:10px;font-size:12px}.pc-photo-list{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.pc-photo-list img{width:76px;height:76px;object-fit:cover;border-radius:7px}
+.pc-defect-row{border:1px solid #e1e6eb;border-radius:8px;padding:12px;margin:8px 0}.pc-button{border:0;border-radius:8px;padding:11px 16px;font-weight:700;cursor:pointer}.pc-primary{background:#07852f;color:white}.pc-secondary{background:#e9eee9;color:#203126}
+.pc-actions{display:flex;justify-content:flex-end;gap:10px;padding:4px 0 14px}.pc-validation{color:#a52d24;font-weight:600;min-height:20px}.pc-declaration{background:#f4f7fa;padding:12px;border-radius:8px;font-size:13px}
+@media(max-width:640px){.pc-module{padding:10px}.pc-grid{grid-template-columns:1fr}.pc-card{padding:14px}.pc-heading h1{font-size:22px}.pc-choice-row{gap:6px}.pc-choice span{padding:9px 12px;min-width:44px}}

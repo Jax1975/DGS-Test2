@@ -1,0 +1,2 @@
+[functions.dgs-admin]
+verify_jwt = true
