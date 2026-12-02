@@ -8,7 +8,7 @@ This package upgrades the supplied `DGS-Test-main` prototype with the first V82 
 - Supabase email/password authentication using the supplied project URL and publishable key.
 - Forgot-password email flow and password update screen.
 - Registration creates a pending Operator profile; administrator approval is required.
-- Cloudflare Turnstile CAPTCHA integration point (requires a site key and Supabase Auth CAPTCHA configuration).
+- CAPTCHA removed from this temporary test build.
 - The 13 agreed roles: Super Admin, Admin, Commercial, Estimating, Plant, Manager, Supervisor, Engineer, Operator, office, Design Team, Client, Health & Safety.
 - User search by name/email and filter by role.
 - Individual application permissions with checkboxes; user overrides take precedence over role defaults.
@@ -24,13 +24,21 @@ The uploaded source repository contains a small restructure prototype (login/reg
 
 The SQL migration creates V82 tables and policies. It does not automatically secure or migrate the existing V81 tables such as `public.plants`, `public.inspections`, `inspection_checks`, `defects`, `supervisor_inspections`, `senior_manager_inspections` or existing `dgs_profiles`. Those require a schema-specific migration and tested policies. Do not deploy this to the live project until the existing schema has been backed up and reconciled.
 
-The application is not production-ready until the steps below are completed and tested. Do not use the old demo passwords. No service-role key is included in this repository.
+The application is not production-ready until the steps below are completed and tested. No service-role key is included in this repository.
+
+## Temporary test login settings
+
+This test build has the CAPTCHA widget and client-side CAPTCHA token checks removed. Login, registration and password reset now accept exactly four numeric digits. This is intentionally insecure and is for an isolated test environment only.
+
+Supabase Auth also has server-side password and CAPTCHA settings. In the Supabase dashboard for this **test project only**, disable Auth CAPTCHA and set the minimum password length to 4 if the project allows it. If Supabase rejects four-digit passwords, its Auth password policy must be adjusted; changing the browser form alone cannot override Supabase's server-side policy.
+
+The requested `1111` password is not embedded as a universal Admin bypass. Set it only on the designated test Admin Auth account through Supabase's authenticated user administration after identifying that account. Do not use `1111` or four-digit passwords in production.
 
 ## 1. Configure the browser client
 
 `supabase-config.js` contains the Supabase project URL and the publishable key supplied by the project owner. A publishable key is designed for browser use; it does not grant privileged database access when RLS is correctly configured.
 
-Set `TURNSTILE_SITE_KEY` in `supabase-config.js` to the Cloudflare Turnstile **site key**. Never put the Turnstile secret key in this file.
+CAPTCHA is disabled in this temporary test build.
 
 ## 2. Apply the V82 SQL migration to a development project first
 
@@ -65,8 +73,7 @@ In Supabase Authentication settings:
 - Enable email/password authentication.
 - Configure production Site URL and allowed redirect URLs for the deployed DGS domain.
 - Configure email confirmation and a production SMTP provider.
-- Enable CAPTCHA protection and configure Cloudflare Turnstile with the Turnstile secret key in the Supabase dashboard.
-- Ensure the Turnstile site key in `supabase-config.js` matches the configured widget.
+- For this temporary test build, keep Auth CAPTCHA disabled in the test project only.
 
 The password reset flow redirects to the current app URL with `?reset=1`; that URL must be allowed in Supabase redirect settings.
 
