@@ -59,8 +59,8 @@ function authView(message = "", view = "login") {
     <form id="auth-form">
       ${view === "register" ? '<label class="field">Full name<input name="full_name" autocomplete="name" required></label>' : ""}
       <label class="field">Email address<input name="email" type="email" autocomplete="email" required></label>
-      ${view === "login" || view === "register" ? `<label class="field">Password<input name="password" type="password" autocomplete="${view === "login" ? "current-password" : "new-password"}" minlength="4" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" title="Enter exactly four digits" required></label>` : ""}
-      ${view === "register" ? '<label class="field">Confirm password<input name="confirm" type="password" autocomplete="new-password" minlength="4" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" title="Enter exactly four digits" required></label>' : ""}
+      ${view === "login" || view === "register" ? `<label class="field">Password<input name="password" type="password" autocomplete="${view === "login" ? "current-password" : "new-password"}" minlength="6" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" title="Enter exactly six digits" required></label>` : ""}
+      ${view === "register" ? '<label class="field">Confirm password<input name="confirm" type="password" autocomplete="new-password" minlength="6" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" title="Enter exactly six digits" required></label>' : ""}
       <p class="error" role="alert">${esc(message)}</p>
       <button class="btn primary full" type="submit">${view === "login" ? "Login" : view === "register" ? "Request account" : "Send reset email"}</button>
     </form>
@@ -80,12 +80,12 @@ function authView(message = "", view = "login") {
         if (error) throw error; authView("If the address is registered, a password reset email has been sent.", "forgot"); return;
       }
       if (view === "register") {
-        if (!/^[0-9]{4}$/.test(password)) throw new Error("Use exactly four digits for the test password.");
+        if (!/^[0-9]{6}$/.test(password)) throw new Error("Use exactly six digits for the test password.");
         if (password !== fd.get("confirm")) throw new Error("Passwords do not match.");
         const { error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: String(fd.get("full_name")).trim() } } });
         if (error) throw error; authView("Registration submitted. Check your email if confirmation is enabled; an administrator must approve your account."); return;
       }
-      if (!/^[0-9]{4}$/.test(password)) throw new Error("Use exactly four digits for the test password.");
+      if (!/^[0-9]{6}$/.test(password)) throw new Error("Use exactly six digits for the test password.");
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
     } catch (err) { authView(err.message, view); }
@@ -178,8 +178,8 @@ async function start() {
   } catch(e) { console.error(e); await supabase.auth.signOut(); authView(`Account setup issue: ${e.message}. Ask a DGS administrator to check your profile.`); }
 }
 function passwordUpdate() {
-  app.innerHTML=`<main class="auth card"><img class="brand-logo login-logo" src="assets/dgs-logo.webp" alt="DGS"><h1>Set new password</h1><form id="pw-form"><label class="field">New password<input type="password" name="password" minlength="4" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" title="Enter exactly four digits" required></label><label class="field">Confirm password<input type="password" name="confirm" minlength="4" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" title="Enter exactly four digits" required></label><button class="btn primary full">Update password</button><p class="error" id="pw-error"></p></form></main>`;
-  document.querySelector("#pw-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),p=f.get("password");if(!/^[0-9]{4}$/.test(p))return document.querySelector("#pw-error").textContent="Use exactly four digits for the test password.";if(p!==f.get("confirm"))return document.querySelector("#pw-error").textContent="Passwords do not match.";const {error}=await supabase.auth.updateUser({password:p});if(error)document.querySelector("#pw-error").textContent=error.message;else{history.replaceState({},"",location.pathname);await start();}};
+  app.innerHTML=`<main class="auth card"><img class="brand-logo login-logo" src="assets/dgs-logo.webp" alt="DGS"><h1>Set new password</h1><form id="pw-form"><label class="field">New password<input type="password" name="password" minlength="6" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" title="Enter exactly six digits" required></label><label class="field">Confirm password<input type="password" name="confirm" minlength="6" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" title="Enter exactly six digits" required></label><button class="btn primary full">Update password</button><p class="error" id="pw-error"></p></form></main>`;
+  document.querySelector("#pw-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),p=f.get("password");if(!/^[0-9]{6}$/.test(p))return document.querySelector("#pw-error").textContent="Use exactly six digits for the test password.";if(p!==f.get("confirm"))return document.querySelector("#pw-error").textContent="Passwords do not match.";const {error}=await supabase.auth.updateUser({password:p});if(error)document.querySelector("#pw-error").textContent=error.message;else{history.replaceState({},"",location.pathname);await start();}};
 }
 supabase.auth.onAuthStateChange((_event, next) => { if (next?.user && !profile) setTimeout(start, 0); if (!next) { profile=null; permissions={}; } });
 start();

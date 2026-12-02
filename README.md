@@ -28,11 +28,11 @@ The application is not production-ready until the steps below are completed and 
 
 ## Temporary test login settings
 
-This test build has the CAPTCHA widget and client-side CAPTCHA token checks removed. Login, registration and password reset now accept exactly four numeric digits. This is intentionally insecure and is for an isolated test environment only.
+This test build has the CAPTCHA widget and client-side CAPTCHA token checks removed. Login, registration and password reset now accept exactly six numeric digits. This is intentionally insecure and is for an isolated test environment only.
 
-Supabase Auth also has server-side password and CAPTCHA settings. In the Supabase dashboard for this **test project only**, disable Auth CAPTCHA and set the minimum password length to 4 if the project allows it. If Supabase rejects four-digit passwords, its Auth password policy must be adjusted; changing the browser form alone cannot override Supabase's server-side policy.
+Supabase Auth also has server-side password and CAPTCHA settings. In the Supabase dashboard for this **test project only**, disable Auth CAPTCHA and set the minimum password length to 6 if the project allows it. If Supabase rejects six-digit passwords, its Auth password policy must be adjusted; changing the browser form alone cannot override Supabase's server-side policy.
 
-The requested `1111` password is not embedded as a universal Admin bypass. Set it only on the designated test Admin Auth account through Supabase's authenticated user administration after identifying that account. Do not use `1111` or four-digit passwords in production.
+The requested `1111` password is not embedded as a universal Admin bypass. Set it only on the designated test Admin Auth account through Supabase's authenticated user administration after identifying that account. Do not use `1111` or six-digit passwords in production.
 
 ## 1. Configure the browser client
 
