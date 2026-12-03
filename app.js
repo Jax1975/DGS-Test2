@@ -82,7 +82,16 @@ function authView(message = "", view = "login") {
       if (view === "register") {
         if (!/^[0-9]{6}$/.test(password)) throw new Error("Use exactly six digits for the test password.");
         if (password !== fd.get("confirm")) throw new Error("Passwords do not match.");
-        const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${location.origin}${location.pathname}`, data: { full_name: String(fd.get("full_name")).trim() } } });
+       const { error } = await supabase.auth.signUp({
+  email,
+  password,
+  options: {
+    emailRedirectTo: 'https://jax1975.github.io/DGS-Test2/',
+    data: {
+      full_name: String(fd.get("full_name")).trim()
+    }
+  }
+});
         if (error) throw error; authView("Registration submitted. Check your email if confirmation is enabled; an administrator must approve your account."); return;
       }
       if (!/^[0-9]{6}$/.test(password)) throw new Error("Use exactly six digits for the test password.");
