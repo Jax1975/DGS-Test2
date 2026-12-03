@@ -134,9 +134,10 @@ async function dashboard() {
     if (ackError) console.warn(ackError);
     acknowledged = new Set((acks || []).map(a => a.assignment_id));
   }
-  const outstandingHandbook = (handbookAssignments || []).filter(a => a.status !== "Completed" && !acknowledged.has(a.id));
-  const visibleNotices = (notices || []).filter(n => !(/handbook/i.test(`${n.title} ${n.message}`) && outstandingHandbook.length === 0));
-const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${t.description || ""}`) && outstandingHandbook.length === 0));
+ const outstandingHandbook = (handbookAssignments || []).filter(a => a.status !== "Completed" && !acknowledged.has(a.id));
+const handbookTaskCompleted = (tasks || []).some(t => /handbook/i.test(`${t.title} ${t.description || ""}`) && String(t.status || "").toLowerCase() === "completed");
+const visibleNotices = (notices || []).filter(n => !(/handbook/i.test(`${n.title} ${n.message}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
+const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${t.description || ""}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
   const tiles = APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
   shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div>${visibleNotices.length ? visibleNotices.map(n => { const handbookNotice = /handbook/i.test(`${n.title} ${n.message}`); return `<div class="task-row ${handbookNotice && !n.read_at ? "action-required-row" : ""}"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><div class="row-actions"><span class="status ${n.read_at ? "" : "pending-status"}">${n.read_at ? "Read" : "New"}</span></div></div>`; }).join("") : '<div class="empty">No notifications.</div>'}</section>
   ${outstandingHandbook.length ? `<section class="card action-required-card"><div class="section-heading"><h2>Action required</h2><span class="status blocked-status">Outstanding</span></div><p>You have ${outstandingHandbook.length} outstanding Company Handbook reading ${outstandingHandbook.length === 1 ? "task" : "tasks"}. Please read the latest revision and confirm your acknowledgement.</p><button class="btn danger" data-open-handbook>Open handbook and complete task</button></section>` : ""}
