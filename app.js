@@ -162,7 +162,7 @@ async function userManagement() {
       const entered = prompt(`Enter the correct email address for ${u.full_name || u.email}:`, u.email);
       if (entered === null) return;
       const email = entered.trim().toLowerCase();
-if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return notify("Please enter a valid email address.");
+if (!email.includes("@") || !email.split("@")[1].includes(".")) return notify("Please enter a valid email address.");
       if (email === u.email.toLowerCase()) return notify("The email address has not changed.");
       if (!confirm(`Change ${u.email} to ${email}? The user may need to confirm the new address.`)) return;
       b.disabled = true;
