@@ -154,8 +154,27 @@ async function userManagement() {
   shell(`<section class="card"><div class="section-heading"><h2>Users</h2><button class="btn primary" id="add-user">Invite user</button></div><div class="filters"><label class="field">Search by name or email<input id="user-search" placeholder="Search users…"></label><label class="field">Filter by role<select id="role-filter"><option value="">All roles</option>${ROLES.map(r=>`<option>${esc(r)}</option>`).join("")}</select></label></div><div class="table-wrap"><table class="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="user-rows"></tbody></table></div></section><section class="card"><h2>Audit history</h2><div id="audit-rows" class="empty">Loading audit history…</div></section>`, "User Management");
   const rows = document.querySelector("#user-rows");
   const render = () => { const q = document.querySelector("#user-search").value.toLowerCase(), role = document.querySelector("#role-filter").value;
-    rows.innerHTML = users.filter(u => (!role || u.role === role) && `${u.full_name || ""} ${u.email}`.toLowerCase().includes(q)).map(u => `<tr><td data-label="Name"><b>${esc(u.full_name || "—")}</b></td><td data-label="Email">${esc(u.email)}</td><td data-label="Role">${esc(u.role)}</td><td data-label="Status"><span class="status ${u.status === "active" ? "active-status" : u.status === "blocked" ? "blocked-status" : "pending-status"}">${esc(statusText(u.status))}</span></td><td data-label="Actions"><div class="row-actions"><button class="btn secondary" data-edit="${u.id}">Edit access</button><button class="btn secondary" data-reset="${u.id}">Send reset email</button><button class="btn ${u.status === "blocked" || u.status === "pending" ? "primary" : "danger"}" data-status="${u.id}" data-next="${u.status === "blocked" || u.status === "pending" ? "active" : "blocked"}">${u.status === "blocked" ? "Restore" : u.status === "pending" ? "Approve" : "Block"}</button></div></td></tr>`).join("") || '<tr><td colspan="5">No matching users.</td></tr>';
+    rows.innerHTML = users.filter(u => (!role || u.role === role) && `${u.full_name || ""} ${u.email}`.toLowerCase().includes(q)).map(u => `<tr><td data-label="Name"><b>${esc(u.full_name || "—")}</b></td><td data-label="Email">${esc(u.email)}</td><td data-label="Role">${esc(u.role)}</td><td data-label="Status"><span class="status ${u.status === "active" ? "active-status" : u.status === "blocked" ? "blocked-status" : "pending-status"}">${esc(statusText(u.status))}</span></td><td data-label="Actions"><div class="row-actions"><button class="btn secondary" data-edit="${u.id}">Edit access</button><button class="btn secondary" data-email="${u.id}">Change email</button><button class="btn secondary" data-reset="${u.id}">Send reset email</button><button class="btn ${u.status === "blocked" || u.status === "pending" ? "primary" : "danger"}" data-status="${u.id}" data-next="${u.status === "blocked" || u.status === "pending" ? "active" : "blocked"}">${u.status === "blocked" ? "Restore" : u.status === "pending" ? "Approve" : "Block"}</button></div></td></tr>`).join("") || '<tr><td colspan="5">No matching users.</td></tr>';
     rows.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editUser(users.find(u => u.id === b.dataset.edit)));
+    rows.querySelectorAll("[data-email]").forEach(b => b.onclick = async () => {
+      const u = users.find(x => x.id === b.dataset.email);
+      if (!u) return;
+      const entered = prompt(`Enter the correct email address for ${u.full_name || u.email}:`, u.email);
+      if (entered === null) return;
+      const email = entered.trim().toLowerCase();
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return notify("Please enter a valid email address.");
+      if (email === u.email.toLowerCase()) return notify("The email address has not changed.");
+      if (!confirm(`Change ${u.email} to ${email}? The user may need to confirm the new address.`)) return;
+      b.disabled = true;
+      try {
+        await edge("update_email", { user_id: u.id, email });
+        notify(`Email address updated to ${email}.`);
+        await userManagement();
+      } catch (err) {
+        b.disabled = false;
+        notify(`Could not update email: ${err.message}`);
+      }
+    });
     rows.querySelectorAll("[data-reset]").forEach(b => b.onclick = async () => { const u=users.find(x=>x.id===b.dataset.reset); const {error}=await supabase.auth.resetPasswordForEmail(u.email,{redirectTo:`${location.origin}${location.pathname}?reset=1`}); if(error)notify(error.message);else notify(`Password reset email requested for ${u.email}.`); });
     rows.querySelectorAll("[data-status]").forEach(b => b.onclick = async () => { const u=users.find(x=>x.id===b.dataset.status); if(!confirm(`${b.dataset.next === "blocked" ? "Block" : "Restore"} ${u.email}?`))return; try{await edge("set_status",{user_id:u.id,status:b.dataset.next});await userManagement();}catch(e){notify(e.message);} });
   };
