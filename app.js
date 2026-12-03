@@ -123,10 +123,26 @@ async function dashboard() {
   if (error && error.code !== "42P01") console.warn(error);
   const { data: notices, error: noticeError } = await supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(8);
   if (noticeError) console.warn(noticeError);
+  const { data: handbookAssignments, error: handbookError } = await supabase.from("dgs_handbook_assignments")
+    .select("id,revision_id,due_date,status,task_id").eq("user_id", profile.id).order("assigned_at", { ascending: false });
+  if (handbookError) console.warn(handbookError);
+  const assignmentIds = (handbookAssignments || []).map(a => a.id);
+  let acknowledged = new Set();
+  if (assignmentIds.length) {
+    const { data: acks, error: ackError } = await supabase.from("dgs_handbook_acknowledgements")
+      .select("assignment_id").eq("user_id", profile.id).in("assignment_id", assignmentIds);
+    if (ackError) console.warn(ackError);
+    acknowledged = new Set((acks || []).map(a => a.assignment_id));
+  }
+  const outstandingHandbook = (handbookAssignments || []).filter(a => a.status !== "Completed" && !acknowledged.has(a.id));
   const tiles = APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
-  shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div>${(notices || []).length ? notices.map(n => `<div class="task-row"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><span class="status ${n.read_at ? "" : "pending-status"}">${n.read_at ? "Read" : "New"}</span></div>`).join("") : '<div class="empty">No notifications.</div>'}</section><section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${(tasks || []).length ? tasks.map(t => `<div class="task-row"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><span class="status">${esc(t.status || "Open")}</span></div>`).join("") : '<div class="empty">No tasks assigned.</div>'}</section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
+  shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div>${(notices || []).length ? notices.map(n => { const handbookNotice = /handbook/i.test(`${n.title} ${n.message}`); return `<div class="task-row ${handbookNotice && !n.read_at ? "action-required-row" : ""}"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><div class="row-actions"><span class="status ${n.read_at ? "" : "pending-status"}">${n.read_at ? "Read" : "New"}</span>${handbookNotice ? '<button class="btn secondary" data-open-handbook>Open</button>' : ""}</div></div>`; }).join("") : '<div class="empty">No notifications.</div>'}</section>
+  ${outstandingHandbook.length ? `<section class="card action-required-card"><div class="section-heading"><h2>Action required</h2><span class="status blocked-status">Outstanding</span></div><p>You have ${outstandingHandbook.length} outstanding Company Handbook reading ${outstandingHandbook.length === 1 ? "task" : "tasks"}. Please read the latest revision and confirm your acknowledgement.</p><button class="btn danger" data-open-handbook>Open handbook and complete task</button></section>` : ""}
+  <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${(tasks || []).length ? tasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); return `<div class="task-row ${handbookTask && outstandingHandbook.length ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions"><span class="status ${handbookTask && outstandingHandbook.length ? "blocked-status" : ""}">${esc(t.status || (handbookTask ? "Outstanding" : "Open"))}</span>${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : ""}</div></div>`; }).join("") : '<div class="empty">No tasks assigned.</div>'}</section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => navigate(b.dataset.open));
+  document.querySelectorAll("[data-open-handbook]").forEach(b => b.onclick = () => navigate("handbook"));
 }
+
 async function userManagement() {
   if (!isAdmin()) return dashboard();
   currentSection = "user_management";
@@ -221,8 +237,9 @@ async function handbookModule() {
     const latestRev = (revisions || []).find(r => r.id === latestTask.revision_id);
     if (latestRev) {
       const taskCard = document.createElement("section");
-      taskCard.className = "card";
-      taskCard.innerHTML = `<h2>Action required</h2><p>You must read DGS Company Handbook Revision ${esc(latestRev.revision_number)} and confirm that you have read and understood it.</p><p class="muted">Due: ${esc(latestTask.due_date)}</p><label class="permission-item"><input type="checkbox" id="handbook-confirm-check"> <span>I confirm that I have read and understood this revision of the DGS Company Handbook.</span></label><button class="btn primary" id="handbook-acknowledge" disabled>Confirm I have read the handbook</button><p class="error" id="handbook-ack-error"></p>`;
+      taskCard.className = "card action-required-card";
+      taskCard.id = "handbook-action-required";
+      taskCard.innerHTML = `<h2>Action required</h2><p>You must read DGS Company Handbook Revision ${esc(latestRev.revision_number)} and confirm that you have read and understood it.</p><p class="muted">Due: ${esc(latestTask.due_date)}</p><label class="permission-item"><input type="checkbox" id="handbook-confirm-check"> <span>I confirm that I have read and understood this revision of the DGS Company Handbook.</span></label><button class="btn danger" id="handbook-acknowledge" disabled>Confirm I have read the handbook</button><p class="error" id="handbook-ack-error"></p>`;
       const tasksCard = [...document.querySelectorAll(".page .card")].find(c => c.textContent.includes("My handbook reading tasks"));
       tasksCard?.after(taskCard);
       const checkbox = taskCard.querySelector("#handbook-confirm-check");
