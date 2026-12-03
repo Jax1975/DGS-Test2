@@ -105,3 +105,33 @@ Then open `http://localhost:8000`.
 ## Deploying
 
 Deploy this package to a separate V82 development branch/site. Keep V81 live until the full V81 source, database schema, Edge Functions, security policies and all existing modules have been migrated and acceptance-tested.
+
+
+## Company Handbook module (V82 test build)
+
+This update adds the first employee and administrator handbook screens.
+
+- Admins can upload a PDF (maximum 50 MB), enter a revision number, issue date, notes and acknowledgement deadline, then publish it.
+- Publishing calls the `dgs-admin` Edge Function, which verifies the signed-in administrator and invokes the database publishing function using the server-side service role.
+- Publishing creates a mandatory task and in-app notification for each active non-Client profile.
+- Employees can open the latest PDF through a short-lived signed URL and acknowledge only revisions assigned to their own account.
+- Acknowledgements are written through the Edge Function and the database function; there is no client-side insert permission.
+- Admins can view a current-revision completion report.
+- Newly activated non-Client employees are assigned the current revision by the database trigger.
+
+### Deploying this update
+
+1. Replace the files in the V82 test repository with the contents of this ZIP. Do not replace the live V81 repository.
+2. Commit and push the changes so GitHub Pages publishes the updated `app.js`.
+3. Deploy the updated `supabase/functions/dgs-admin/index.ts` to the V82 Supabase project as the `dgs-admin` Edge Function.
+4. Confirm the Edge Function is configured with the same server-side service-role secret used by the currently working V82 `dgs-admin` deployment. Never put a service-role key in `supabase-config.js` or any browser file.
+5. Test with an administrator account and a non-production sample PDF before uploading the real handbook.
+
+The SQL migration `DGS-V82-Company-Handbook.sql` must already have been applied to V82. This module assumes the `dgs_notifications` table has the columns defined by that migration (`user_id`, `title`, `message`, `app_key`, `related_id`, `read_at`, `created_at`). Verify the table schema if `dgs_notifications` existed before the migration.
+
+### Current limitations to test
+
+- In-app notifications are shown on the Dashboard; push/email notifications are not configured.
+- The first release targets active non-Client profiles as employees.
+- Acknowledgement records are permanent and are not editable from the app.
+- V82 remains a test build, not a production-ready replacement for V81.

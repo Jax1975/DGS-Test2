@@ -15,9 +15,11 @@ Deno.serve(async req => {
     if (authError || !caller) return json({ error: "Unauthorised" }, 401);
     const admin = createClient(url, service);
     const { data: actor, error: actorError } = await admin.from("dgs_profiles").select("id,email,role,status").eq("id", caller.id).single();
-    if (actorError || actor?.status !== "active" || !["Super Admin","Admin"].includes(actor.role)) return json({ error: "Administrator access required" }, 403);
+    if (actorError || actor?.status !== "active") return json({ error: "Active account required" }, 403);
     const body = await req.json();
     const action = body.action;
+    const adminOnly = ["invite_user","set_status","update_user","publish_handbook"];
+    if (adminOnly.includes(action) && !["Super Admin","Admin"].includes(actor.role)) return json({ error: "Administrator access required" }, 403);
     const targetId = body.user_id;
     let target: any = null;
     if (targetId) {
@@ -25,6 +27,37 @@ Deno.serve(async req => {
       if (error) return json({ error: "User not found" }, 404);
       target = data;
       if (target.role === "Super Admin" && actor.role !== "Super Admin") return json({ error: "Only a Super Admin can manage a Super Admin account" }, 403);
+    }
+    if (action === "publish_handbook") {
+      const revision_number = String(body.revision_number || "").trim();
+      const issue_date = String(body.issue_date || "");
+      const due_date = String(body.due_date || "");
+      const storage_path = String(body.storage_path || "");
+      const revision_notes = String(body.revision_notes || "");
+      if (!revision_number || !/^\\d{4}-\\d{2}-\\d{2}$/.test(issue_date) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(due_date) || !/^[A-Za-z0-9._/-]+\\.pdf$/.test(storage_path)) {
+        return json({ error: "A revision number, valid issue date, due date and PDF storage path are required" }, 400);
+      }
+      if (due_date < new Date().toISOString().slice(0,10)) return json({ error: "The acknowledgement due date must be today or later" }, 400);
+      const { data, error } = await admin.rpc("dgs_publish_handbook", {
+        p_revision_number: revision_number,
+        p_issue_date: issue_date,
+        p_revision_notes: revision_notes,
+        p_storage_path: storage_path,
+        p_due_date: due_date,
+        p_published_by: caller.id
+      });
+      if (error) throw error;
+      return json({ success: true, revision_id: data });
+    }
+    if (action === "acknowledge_handbook") {
+      const revision_id = String(body.revision_id || "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(revision_id)) return json({ error: "A valid handbook revision is required" }, 400);
+      const { data, error } = await admin.rpc("dgs_acknowledge_handbook", {
+        p_revision_id: revision_id,
+        p_user_id: caller.id
+      });
+      if (error) throw error;
+      return json({ success: true, acknowledged_at: data });
     }
     if (action === "invite_user") {
       const email = String(body.email || "").trim().toLowerCase();

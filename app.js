@@ -113,6 +113,7 @@ async function navigate(section) {
   if (section === "dashboard") return dashboard();
   if (section === "user_management") return userManagement();
   if (section === "plant_checks") return openPlantChecks();
+  if (section === "handbook") return handbookModule();
   const label = APP_LIST.find(x => x[0] === section)?.[1] || section;
   shell(`<section class="card"><h2>${esc(label)}</h2><p>This application is enabled for your account. Its module will be connected during the V82 migration.</p></section>`, label);
 }
@@ -120,8 +121,10 @@ async function dashboard() {
   currentSection = "dashboard";
   const { data: tasks, error } = await supabase.from("dgs_tasks").select("id,title,description,due_date,status").eq("assigned_to", profile.id).order("created_at", { ascending: false });
   if (error && error.code !== "42P01") console.warn(error);
+  const { data: notices, error: noticeError } = await supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(8);
+  if (noticeError) console.warn(noticeError);
   const tiles = APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
-  shell(`<section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${(tasks || []).length ? tasks.map(t => `<div class="task-row"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><span class="status">${esc(t.status || "Open")}</span></div>`).join("") : '<div class="empty">No tasks assigned.</div>'}</section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
+  shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div>${(notices || []).length ? notices.map(n => `<div class="task-row"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><span class="status ${n.read_at ? "" : "pending-status"}">${n.read_at ? "Read" : "New"}</span></div>`).join("") : '<div class="empty">No notifications.</div>'}</section><section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${(tasks || []).length ? tasks.map(t => `<div class="task-row"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><span class="status">${esc(t.status || "Open")}</span></div>`).join("") : '<div class="empty">No tasks assigned.</div>'}</section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => navigate(b.dataset.open));
 }
 async function userManagement() {
@@ -166,6 +169,137 @@ async function editUser(user) {
   const close=()=>overlay.remove(); overlay.querySelector("#close-edit").onclick=close; overlay.querySelector("#cancel-edit").onclick=close;
   overlay.querySelector("#edit-user-form").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget),role=String(fd.get("role"));if(role==="Super Admin"&&!isSuper())return overlay.querySelector("#edit-error").textContent="Only a Super Admin can assign this role.";const allowed=new Set(fd.getAll("permission"));const permissions=APP_LIST.map(([app_key])=>({app_key,allowed:allowed.has(app_key)}));try{await edge("update_user",{user_id:user.id,role,full_name:fd.get("full_name"),permissions});close();await userManagement();}catch(err){overlay.querySelector("#edit-error").textContent=err.message;}};
 }
+async function handbookModule() {
+  currentSection = "handbook";
+  let { data: revisions, error: revError } = await supabase.from("dgs_handbook_revisions")
+    .select("id,revision_number,title,issue_date,revision_notes,storage_path,is_current,published_at")
+    .order("published_at", { ascending: false });
+  if (revError) return shell(`<section class="card error">${esc(revError.message)}</section>`, "Company Handbook");
+
+  const { data: assignments, error: assignError } = await supabase.from("dgs_handbook_assignments")
+    .select("id,revision_id,user_id,task_id,due_date,status,assigned_at")
+    .eq("user_id", profile.id).order("assigned_at", { ascending: false });
+  if (assignError) return shell(`<section class="card error">${esc(assignError.message)}</section>`, "Company Handbook");
+
+  const { data: acknowledgements, error: ackError } = await supabase.from("dgs_handbook_acknowledgements")
+    .select("assignment_id,revision_id,acknowledged_at").eq("user_id", profile.id);
+  if (ackError) return shell(`<section class="card error">${esc(ackError.message)}</section>`, "Company Handbook");
+
+  const ackByAssignment = new Map((acknowledgements || []).map(a => [a.assignment_id, a]));
+  const currentRevision = (revisions || []).find(r => r.is_current);
+  const openAssignments = (assignments || []).filter(a => a.status !== "Completed");
+  const assignmentRows = (assignments || []).map(a => {
+    const rev = (revisions || []).find(r => r.id === a.revision_id);
+    const ack = ackByAssignment.get(a.id);
+    return `<div class="task-row"><div><b>${esc(rev?.title || "DGS Company Handbook")} – Revision ${esc(rev?.revision_number || "Unknown")}</b><div class="meta">Due ${esc(a.due_date)}${ack ? ` · Confirmed ${new Date(ack.acknowledged_at).toLocaleString("en-GB")}` : ""}</div></div><span class="status ${ack ? "active-status" : "pending-status"}">${ack ? "Completed" : "Outstanding"}</span></div>`;
+  }).join("");
+
+  const adminPanel = isAdmin() ? `<section class="card"><h2>Publish a new revision</h2><p class="muted">Publishing makes this the latest handbook and creates a mandatory reading task and notification for every active non-client employee.</p>
+    <form id="handbook-publish-form">
+      <div class="filters"><label class="field">Revision number<input name="revision_number" placeholder="e.g. 05" required></label><label class="field">Issue date<input name="issue_date" type="date" required></label><label class="field">Acknowledgement due date<input name="due_date" type="date" required></label></div>
+      <label class="field">Revision notes<textarea name="revision_notes" rows="3" placeholder="Summarise the changes in this revision"></textarea></label>
+      <label class="field">Handbook PDF<input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
+      <button class="btn primary" type="submit">Upload and publish revision</button><p class="error" id="handbook-publish-error"></p>
+    </form></section>
+    <section class="card"><h2>Company-wide acknowledgement report</h2><p class="muted">Progress for the current published revision.</p><div id="handbook-report">Loading report…</div></section>` : "";
+
+  shell(`<section class="card"><div class="section-heading"><h2>Latest handbook</h2>${currentRevision ? `<span class="status active-status">Revision ${esc(currentRevision.revision_number)}</span>` : ""}</div>
+    ${currentRevision ? `<p><b>${esc(currentRevision.title)}</b> · Issued ${esc(currentRevision.issue_date)}</p><p class="muted">${esc(currentRevision.revision_notes || "No revision notes provided.")}</p><button class="btn primary" id="open-current-handbook">Open latest handbook PDF</button>` : '<div class="empty">No handbook has been published yet.</div>'}
+    <p class="muted">Always use the latest published revision. Earlier revisions are retained for audit purposes.</p></section>
+    <section class="card"><h2>My handbook reading tasks</h2>${assignmentRows || '<div class="empty">You have no handbook reading tasks.</div>'}</section>${adminPanel}`, "Company Handbook");
+
+  document.querySelector("#open-current-handbook")?.addEventListener("click", async () => {
+    try {
+      const { data, error } = await supabase.storage.from("dgs-handbook").createSignedUrl(currentRevision.storage_path, 300);
+      if (error) throw error;
+      window.open(data.signedUrl, "_blank", "noopener");
+    } catch (e) { notify(`Could not open handbook: ${e.message}`); }
+  });
+
+  if (openAssignments.length) {
+    const latestTask = openAssignments.find(a => a.revision_id === currentRevision?.id) || openAssignments[0];
+    const latestRev = (revisions || []).find(r => r.id === latestTask.revision_id);
+    if (latestRev) {
+      const taskCard = document.createElement("section");
+      taskCard.className = "card";
+      taskCard.innerHTML = `<h2>Action required</h2><p>You must read DGS Company Handbook Revision ${esc(latestRev.revision_number)} and confirm that you have read and understood it.</p><p class="muted">Due: ${esc(latestTask.due_date)}</p><label class="permission-item"><input type="checkbox" id="handbook-confirm-check"> <span>I confirm that I have read and understood this revision of the DGS Company Handbook.</span></label><button class="btn primary" id="handbook-acknowledge" disabled>Confirm I have read the handbook</button><p class="error" id="handbook-ack-error"></p>`;
+      const tasksCard = [...document.querySelectorAll(".page .card")].find(c => c.textContent.includes("My handbook reading tasks"));
+      tasksCard?.after(taskCard);
+      const checkbox = taskCard.querySelector("#handbook-confirm-check");
+      const button = taskCard.querySelector("#handbook-acknowledge");
+      checkbox.onchange = () => button.disabled = !checkbox.checked;
+      button.onclick = async () => {
+        button.disabled = true; button.textContent = "Saving confirmation…";
+        try {
+          await edge("acknowledge_handbook", { revision_id: latestRev.id });
+          notify("Your handbook acknowledgement has been recorded.");
+          await handbookModule();
+        } catch (e) {
+          taskCard.querySelector("#handbook-ack-error").textContent = e.message;
+          button.disabled = false; button.textContent = "Confirm I have read the handbook";
+        }
+      };
+    }
+  }
+
+  if (isAdmin() && currentRevision) {
+    const { data: reportRows, error: reportError } = await supabase.from("dgs_handbook_assignments")
+      .select("id,user_id,due_date,status,assigned_at").eq("revision_id", currentRevision.id);
+    if (reportError) document.querySelector("#handbook-report").textContent = reportError.message;
+    else {
+      const ids = (reportRows || []).map(r => r.user_id);
+      const { data: people, error: peopleError } = await supabase.from("dgs_profiles").select("id,full_name,email").in("id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
+      if (peopleError) document.querySelector("#handbook-report").textContent = peopleError.message;
+      else {
+        const byId = new Map((people || []).map(p => [p.id,p]));
+        const completedIds = new Set((acknowledgements || []).filter(a => a.revision_id === currentRevision.id).map(a => a.assignment_id));
+        const { data: allAcks, error: allAckError } = await supabase.from("dgs_handbook_acknowledgements").select("assignment_id,acknowledged_at").eq("revision_id", currentRevision.id);
+        if (allAckError) document.querySelector("#handbook-report").textContent = allAckError.message;
+        else {
+          const done = new Map((allAcks || []).map(a => [a.assignment_id,a.acknowledged_at]));
+          const completed = (reportRows || []).filter(r => done.has(r.id)).length;
+          const total = (reportRows || []).length;
+          document.querySelector("#handbook-report").innerHTML = `<p><b>${completed} of ${total}</b> employees have acknowledged this revision.</p><div class="task-list">${(reportRows || []).map(r => { const p=byId.get(r.user_id); return `<div class="task-row"><div><b>${esc(p?.full_name || p?.email || "Unknown user")}</b><div class="meta">${done.has(r.id) ? `Confirmed ${new Date(done.get(r.id)).toLocaleString("en-GB")}` : `Due ${esc(r.due_date)}`}</div></div><span class="status ${done.has(r.id) ? "active-status" : "pending-status"}">${done.has(r.id) ? "Completed" : "Outstanding"}</span></div>`; }).join("") || '<div class="empty">No employees were assigned.</div>'}</div>`;
+        }
+      }
+    }
+  }
+
+  document.querySelector("#handbook-publish-form")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const form = e.currentTarget, fd = new FormData(form), file = fd.get("pdf");
+    const errBox = document.querySelector("#handbook-publish-error");
+    if (!(file instanceof File) || !file.size) return errBox.textContent = "Choose a PDF file.";
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) return errBox.textContent = "Only PDF files are allowed.";
+    if (file.size > 50 * 1024 * 1024) return errBox.textContent = "The PDF must be 50 MB or smaller.";
+    const revision = String(fd.get("revision_number")).trim();
+    const storagePath = `${crypto.randomUUID()}/${file.name.replace(/[^A-Za-z0-9._-]/g, "_")}`;
+    const submit = form.querySelector("button[type=submit]");
+    submit.disabled = true; submit.textContent = "Uploading and publishing…"; errBox.textContent = "";
+    try {
+      const { error: uploadError } = await supabase.storage.from("dgs-handbook").upload(storagePath, file, { contentType: "application/pdf", upsert: false });
+      if (uploadError) throw uploadError;
+      try {
+        await edge("publish_handbook", {
+          revision_number: revision,
+          issue_date: String(fd.get("issue_date")),
+          due_date: String(fd.get("due_date")),
+          revision_notes: String(fd.get("revision_notes") || ""),
+          storage_path: storagePath
+        });
+      } catch (publishError) {
+        await supabase.storage.from("dgs-handbook").remove([storagePath]);
+        throw publishError;
+      }
+      notify(`DGS Company Handbook Revision ${revision} has been published. Reading tasks and notifications have been created.`);
+      await handbookModule();
+    } catch (err) {
+      errBox.textContent = err.message;
+      submit.disabled = false; submit.textContent = "Upload and publish revision";
+    }
+  });
+}
+
 function openPlantChecks() {
   currentSection = "plant_checks";
   shell('<section class="card"><button id="back-dashboard" class="btn secondary">← Dashboard</button><div id="plant-host"></div></section>', "PUWER Plant Checks");
