@@ -151,7 +151,7 @@ async function userManagement() {
   currentSection = "user_management";
   const { data: users, error } = await supabase.from("dgs_profiles").select("id,full_name,email,role,status,created_at").is("deleted_at", null).order("full_name");
   if (error) return shell(`<section class="card error">${esc(error.message)}</section>`, "User Management");
-shell(`<section class="card"><div class="section-heading"><h2>Users</h2><div style="display:flex;gap:8px"><button class="btn" id="deleted-users" style="display:none">Deleted Users</button><button class="btn primary" id="add-user">Invite user</button></div></div>
+shell(`<section class="card"><div class="section-heading"><h2>Users</h2><div style="display:flex;gap:8px"><button class="btn" id="deleted-users" style="display:none">Deleted Users</button><button class="btn primary" id="add-user">Invite user</button></div></div></section>`, "User Management");
   const deletedUsersButton = document.querySelector("#deleted-users");
 if (deletedUsersButton) deletedUsersButton.style.display = isSuper() ? "inline-block" : "none";
   const rows = document.querySelector("#user-rows");
