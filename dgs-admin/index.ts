@@ -27,7 +27,7 @@ Deno.serve(async req => {
     const body = await req.json();
     const action = body.action;
     const targetId = body.user_id;
-    const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "cancel_toolbox_session", "signoff_toolbox_session"];
+    const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "get_toolbox_session_attendees", "cancel_toolbox_session", "signoff_toolbox_session"];
     if (!toolboxUserActions.includes(action) && !["Super Admin", "Admin"].includes(actor.role)) {
       return json({ error: "Administrator access required" }, 403);
     }
@@ -221,6 +221,23 @@ Deno.serve(async req => {
       const { error: attendeesError } = await admin.from("dgs_toolbox_tbt_attendees").insert(attendeeRows);
       if (attendeesError) throw attendeesError;
       return json({ success: true, attendee_count: attendeeRows.length });
+    }
+
+    // Retrieve the saved attendee list for the person recording the session
+    // (or an administrator) before they apply the deliverer sign-off.
+    if (action === "get_toolbox_session_attendees") {
+      const sessionId = String(body.session_id || "");
+      if (!sessionId) return json({ error: "Session is required" }, 400);
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions")
+        .select("id,supervisor_id,deliverer_id,submitted_at").eq("id", sessionId).single();
+      if (sessionError) throw sessionError;
+      if (session.supervisor_id !== caller.id && session.deliverer_id !== caller.id && !["Super Admin", "Admin"].includes(actor.role)) {
+        return json({ error: "You are not authorised to view this attendance record" }, 403);
+      }
+      const { data: attendees, error: attendeesError } = await admin.from("dgs_toolbox_tbt_attendees")
+        .select("attendee_name,company,user_id").eq("session_id", sessionId).order("row_number");
+      if (attendeesError) throw attendeesError;
+      return json({ success: true, attendees: attendees || [], submitted: !!session.submitted_at });
     }
 
     // Remove a draft session if an upload or attendee save fails.
