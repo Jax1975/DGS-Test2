@@ -8,9 +8,8 @@ Deno.serve(async req => {
   try {
     const url = Deno.env.get("SUPABASE_URL")!;
     const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
-   const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
-const service = secretKeys.default;
-if (!service) throw new Error("Supabase secret API key not found");
+    const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    if (!service) throw new Error("Supabase service role key is not configured");
     const authHeader = req.headers.get("Authorization") || "";
     const callerClient = createClient(url, anon, { global: { headers: { Authorization: authHeader } } });
     const { data: { user: caller }, error: authError } = await callerClient.auth.getUser();
