@@ -332,9 +332,44 @@ document.querySelector("#deleted-users").onclick = async () => {
   try { const {data:a,error:ae}=await supabase.from("dgs_audit_log").select("id,action,actor_email,target_email,details,created_at").order("created_at",{ascending:false}).limit(20); if(ae)throw ae; document.querySelector("#audit-rows").innerHTML=a?.length?a.map(x=>`<div class="task-row"><div><b>${esc(x.action)}</b><div class="meta">${esc(x.actor_email)} → ${esc(x.target_email || "system")} · ${new Date(x.created_at).toLocaleString("en-GB")}</div></div></div>`).join(""):'<div class="empty">No audit events recorded yet.</div>'; } catch(e){document.querySelector("#audit-rows").textContent=e.message;}
 }
 async function inviteUser() {
-  const email = prompt("New user's email address:"); if (!email) return;
-  const full_name = prompt("User's full name:") || ""; const role = prompt(`Choose role:\n${ROLES.join(", ")}`, "Operator"); if (!ROLES.includes(role)) return notify("Invalid role.");
-  try { await edge("invite_user", { email: email.trim().toLowerCase(), full_name, role }); notify("Invitation sent. The user must confirm their email and await approval if required."); userManagement(); } catch(e){notify(e.message);}
+  const roleOptions = ROLES.filter(role => isSuper() || role !== "Super Admin");
+  const overlay = document.createElement("div");
+  overlay.className = "modal-backdrop";
+  overlay.innerHTML = `<section class="modal card">
+    <div class="section-heading"><h2>Invite user</h2><button type="button" class="btn secondary" id="close-invite">Close</button></div>
+    <form id="invite-user-form">
+      <label class="field">Email address<input name="email" type="email" autocomplete="email" required placeholder="name@company.co.uk"></label>
+      <label class="field">Full name<input name="full_name" autocomplete="name" required placeholder="User's full name"></label>
+      <label class="field">Role<select name="role" required>${roleOptions.map(role => `<option value="${esc(role)}" ${role === "Operator" ? "selected" : ""}>${esc(role)}</option>`).join("")}</select></label>
+      <div class="modal-actions"><button type="button" class="btn secondary" id="cancel-invite">Cancel</button><button type="submit" class="btn primary">Send invitation</button></div>
+      <p class="error" id="invite-error"></p>
+    </form>
+  </section>`;
+  document.body.append(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector("#close-invite").onclick = close;
+  overlay.querySelector("#cancel-invite").onclick = close;
+  overlay.querySelector("#invite-user-form").onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget, data = new FormData(form);
+    const email = String(data.get("email") || "").trim().toLowerCase();
+    const full_name = String(data.get("full_name") || "").trim();
+    const role = String(data.get("role") || "");
+    const errorBox = overlay.querySelector("#invite-error");
+    const submit = form.querySelector('button[type="submit"]');
+    if (!ROLES.includes(role) || (role === "Super Admin" && !isSuper())) {
+      errorBox.textContent = "You do not have permission to assign this role.";
+      return;
+    }
+    submit.disabled = true; submit.textContent = "Sending…"; errorBox.textContent = "";
+    try {
+      await edge("invite_user", { email, full_name, role });
+      close(); notify("Invitation sent. The user must confirm their email and await approval if required.");
+      await userManagement();
+    } catch (error) {
+      errorBox.textContent = error.message; submit.disabled = false; submit.textContent = "Send invitation";
+    }
+  };
 }
 async function editUser(user) {
   if (!user) return;
@@ -492,14 +527,16 @@ async function toolboxTalksModule() {
   currentSection = "toolbox_talks";
   const admin = isAdmin();
   const supervisor = ["Super Admin", "Admin", "Manager", "Supervisor"].includes(profile.role);
-  const [{ data: talks, error: talksError }, { data: myTasks, error: tasksError }, { data: mySessions, error: sessionsError }] = await Promise.all([
+  const [{ data: talks, error: talksError }, { data: myTasks, error: tasksError }, { data: mySessions, error: sessionsError }, { data: submittedSessions, error: submittedSessionsError }] = await Promise.all([
     supabase.from("dgs_toolbox_talks").select("id,reference,title,revision,revision_date,review_date,storage_path,status,created_at").order("created_at", { ascending: false }),
     supabase.from("dgs_toolbox_tbt_tasks").select("id,batch_id,status,completed_at,completed_session_id,created_at").eq("user_id", profile.id).order("created_at", { ascending: false }),
-    supabase.from("dgs_toolbox_tbt_sessions").select("id,batch_id,toolbox_talk_id,site_name,delivered_on,submitted_at,created_at").eq("deliverer_id", profile.id).order("created_at", { ascending: false })
+    supabase.from("dgs_toolbox_tbt_sessions").select("id,batch_id,toolbox_talk_id,site_name,delivered_on,submitted_at,created_at").eq("deliverer_id", profile.id).order("created_at", { ascending: false }),
+    supabase.from("dgs_toolbox_tbt_sessions").select("batch_id").not("submitted_at", "is", null)
   ]);
   if (talksError) return shell(`<section class="card error">${esc(talksError.message)}</section>`, "Toolbox Talks");
   if (tasksError) console.warn("Toolbox task load:", tasksError.message);
   if (sessionsError) console.warn("Toolbox sign-off load:", sessionsError.message);
+  if (submittedSessionsError) console.warn("Completed Toolbox Talk visibility load:", submittedSessionsError.message);
   const activeTalks = (talks || []).filter(t => t.status === "active");
   const talkById = new Map((talks || []).map(t => [t.id, t]));
   const taskRows = myTasks || [];
@@ -519,25 +556,31 @@ async function toolboxTalksModule() {
   const roleOptions = ROLES.filter(r => r !== "Super Admin" && r !== "Admin");
   const allDelivererSessions = mySessions || [];
   const pendingSignoffs = allDelivererSessions.filter(s => !s.submitted_at);
-  const completedBatchIds = new Set(allDelivererSessions.filter(s => s.submitted_at).map(s => s.batch_id));
+  // Completion is global: any submitted session hides its assignment for every supervisor.
+  const completedBatchIds = new Set((submittedSessions || []).map(s => s.batch_id).filter(Boolean));
+  const availableBatches = batches.filter(b => !completedBatchIds.has(b.id));
   const pendingByBatch = new Map(pendingSignoffs.map(s => [s.batch_id, s]));
-  const talksHtml = (talks || []).map(t => `<tr><td>${esc(t.reference)}</td><td>${esc(t.title)}</td><td>${esc(t.revision)}</td><td>${esc(t.status)}</td><td><button class="btn secondary" data-tbt-open="${t.id}">Open PDF</button>${admin && t.status === "active" ? ` <button class="btn danger" data-tbt-archive="${t.id}">Archive</button>` : ""}</td></tr>`).join("");
+  const libraryOptions = activeTalks.map(t => `<option value="${t.id}">${esc(t.reference)} – ${esc(t.title)} (Rev ${esc(t.revision)})</option>`).join("");
   const taskHtml = outstanding.map(t => { const b=batchById.get(t.batch_id), talk=talkById.get(b?.toolbox_talk_id); return `<div class="task-row"><div><b>${esc(talk?.reference || "TBT")} – ${esc(talk?.title || "Toolbox Talk")}</b><div class="meta">${esc(b?.site_name || "Site not recorded")}${b?.due_date ? ` · Due ${esc(b.due_date)}` : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span>${talk?.storage_path ? `<button class="btn secondary" data-tbt-task-open="${talk.id}">Open PDF</button>` : ""}</div></div>`; }).join("");
-  const attendanceBatchRows = supervisor ? batches.filter(b => !completedBatchIds.has(b.id)).map(b => { const t=talkById.get(b.toolbox_talk_id), pending=pendingByBatch.get(b.id); return `<div class="task-row"><div><b>${esc(t?.reference || "TBT")} – ${esc(t?.title || "Toolbox Talk")}</b><div class="meta">${esc(b.site_name)}${b.due_date ? ` · Due ${esc(b.due_date)}` : ""}</div></div><div class="row-actions"><button class="btn secondary" data-tbt-record="${b.id}">Record attendance</button>${pending ? `<button class="btn primary" data-tbt-signoff="${pending.id}">Sign off</button>` : ""}</div></div>`; }).join("") : "";
+  const attendanceBatchRows = supervisor ? availableBatches.map(b => { const t=talkById.get(b.toolbox_talk_id), pending=pendingByBatch.get(b.id); return `<div class="task-row"><div><b>${esc(t?.reference || "TBT")} – ${esc(t?.title || "Toolbox Talk")}</b><div class="meta">${esc(b.site_name)}${b.due_date ? ` · Due ${esc(b.due_date)}` : ""}</div></div><div class="row-actions"><button class="btn secondary" data-tbt-record="${b.id}">Record attendance</button>${pending ? `<button class="btn primary" data-tbt-signoff="${pending.id}">Sign off</button>` : ""}</div></div>`; }).join("") : "";
   shell(`
     <section class="card"><div class="section-heading"><h2>My required Toolbox Talks</h2><span class="status ${outstanding.length ? "pending-status" : "active-status"}">${outstanding.length} outstanding</span></div>${taskHtml || '<div class="empty">You have no outstanding Toolbox Talk tasks.</div>'}<p class="muted">A task is completed only after the attendance record is submitted and signed by the assigned deliverer.</p></section>
     ${pendingSignoffs.length && !supervisor ? `<section class="card"><h2>Awaiting your deliverer sign-off</h2>${pendingSignoffs.map(s=>{const t=talkById.get(s.toolbox_talk_id);return `<div class="task-row"><div><b>${esc(t?.reference || "TBT")} – ${esc(t?.title || "Toolbox Talk")}</b><div class="meta">${esc(s.site_name)} · Delivered ${esc(s.delivered_on)}</div></div><button class="btn primary" data-tbt-signoff="${s.id}">Sign off</button></div>`;}).join("")}</section>` : ""}
     ${supervisor ? `<section class="card"><h2>Attendance and sign-off</h2>${attendanceBatchRows || '<div class="empty">No Toolbox Talk assignments are available.</div>'}</section>` : ""}
-    <section class="card"><h2>Toolbox Talk Library</h2><div class="table-wrap"><table><thead><tr><th>Reference</th><th>Title</th><th>Revision</th><th>Status</th><th>Actions</th></tr></thead><tbody>${talksHtml || '<tr><td colspan="5">No toolbox talks have been uploaded yet.</td></tr>'}</tbody></table></div></section>
+    <section class="card"><h2>Toolbox Talk Library</h2>${activeTalks.length ? `<div class="filters"><label class="field">Select a Toolbox Talk<select id="tbt-library-select"><option value="">Choose a Toolbox Talk</option>${libraryOptions}</select></label><div class="row-actions" style="align-self:end"><button class="btn secondary" type="button" id="tbt-library-open" disabled>Open PDF</button>${admin ? `<button class="btn danger" type="button" id="tbt-library-archive" disabled>Archive</button>` : ""}</div></div>` : '<div class="empty">No active Toolbox Talks have been uploaded yet.</div>'}</section>
     ${admin ? `<section class="card"><h2>Upload a Toolbox Talk</h2><form id="tbt-upload-form"><div class="filters"><label class="field">Reference<input name="reference" placeholder="e.g. TBT99" required></label><label class="field">Title<input name="title" required></label><label class="field">Revision<input name="revision" value="1" required></label></div><div class="filters"><label class="field">Revision date<input name="revision_date" type="date"></label><label class="field">Review date<input name="review_date" type="date"></label></div><label class="field">Toolbox Talk PDF<input name="pdf" type="file" accept="application/pdf,.pdf" required></label><button class="btn primary" type="submit">Upload to library</button><p class="error" id="tbt-upload-error"></p></form><p class="muted">Uploading or updating a talk does not send notifications to users.</p></section>
     <section class="card"><h2>Assign a Toolbox Talk</h2><form id="tbt-assign-form"><label class="field">Toolbox Talk<select name="toolbox_talk_id" required><option value="">Select a talk</option>${activeTalks.map(t=>`<option value="${t.id}">${esc(t.reference)} – ${esc(t.title)} (Rev ${esc(t.revision)})</option>`).join("")}</select></label><label class="field">Person delivering the talk<select name="deliverer_id" required><option value="">Select deliverer</option>${users.map(u=>`<option value="${u.id}">${esc(u.full_name || u.email)} – ${esc(u.role)}</option>`).join("")}</select></label><div class="filters"><label class="field">Site / project name<input name="site_name" list="tbt-site-list" required placeholder="Select or enter a site"></label><label class="field">Due date<input name="due_date" type="date"></label></div><datalist id="tbt-site-list"></datalist><p class="muted">Select users and/or roles. Each selected active user receives an outstanding task.</p><div class="filters"><div><b>Assign by role</b>${roleOptions.map(r=>`<label class="permission-item"><input type="checkbox" name="roles" value="${esc(r)}"> ${esc(r)}</label>`).join("")}</div><div><b>Assign individual users</b><select name="user_ids" multiple size="8" style="width:100%">${users.map(u=>`<option value="${u.id}">${esc(u.full_name || u.email)} – ${esc(u.role)}</option>`).join("")}</select><small class="muted">Hold Ctrl to select more than one.</small></div></div><button class="btn primary" type="submit">Create assignment</button><p class="error" id="tbt-assign-error"></p></form></section>` : ""}
-    ${supervisor ? `<section class="card" id="tbt-attendance-panel" style="display:none"><div class="section-heading"><h2>Record attendance</h2><button class="btn secondary" type="button" id="tbt-attendance-close">Close</button></div><form id="tbt-attendance-form"><label class="field">Assigned Toolbox Talk<select name="batch_id" required><option value="">Select an assignment</option>${batches.map(b=>{const t=talkById.get(b.toolbox_talk_id);return `<option value="${b.id}">${esc(t?.reference || "TBT")} – ${esc(t?.title || "Talk")} · ${esc(b.site_name)}</option>`;}).join("")}</select></label><div class="filters"><label class="field">Site / project<input name="site_name" required placeholder="Select or enter site"></label><label class="field">Delivered on<input name="delivered_on" type="date" value="${new Date().toISOString().slice(0,10)}" required></label></div><div id="tbt-attendee-rows"></div><button class="btn secondary" type="button" id="tbt-add-attendee">+ Add attendee</button><p class="muted">Enter each attendee's name and company, then capture their signature. External attendees can be entered without linking a DGS account. The assigned deliverer's sign-off completes the outstanding tasks for this assignment.</p><button class="btn primary" type="submit">Save attendance for deliverer sign-off</button><p class="error" id="tbt-attendance-error"></p></form></section>` : ""}
+    ${supervisor ? `<section class="card" id="tbt-attendance-panel" style="display:none"><div class="section-heading"><h2>Record attendance</h2><button class="btn secondary" type="button" id="tbt-attendance-close">Close</button></div><form id="tbt-attendance-form"><label class="field">Assigned Toolbox Talk<select name="batch_id" required><option value="">Select an assignment</option>${availableBatches.map(b=>{const t=talkById.get(b.toolbox_talk_id);return `<option value="${b.id}">${esc(t?.reference || "TBT")} – ${esc(t?.title || "Talk")} · ${esc(b.site_name)}</option>`;}).join("")}</select></label><div class="filters"><label class="field">Site / project<input name="site_name" required placeholder="Select or enter site"></label><label class="field">Delivered on<input name="delivered_on" type="date" value="${new Date().toISOString().slice(0,10)}" required></label></div><div id="tbt-attendee-rows"></div><button class="btn secondary" type="button" id="tbt-add-attendee">+ Add attendee</button><p class="muted">Enter each attendee's name and company, then capture their signature. External attendees can be entered without linking a DGS account. The assigned deliverer's sign-off completes the outstanding tasks for this assignment.</p><button class="btn primary" type="submit">Save attendance for deliverer sign-off</button><p class="error" id="tbt-attendance-error"></p></form></section>` : ""}
     <section class="card"><h2>Completed Toolbox Talks</h2><div class="filters"><label class="field">Search site / reference / title<input id="tbt-search" placeholder="Search completed records…"></label><label class="field">From date<input id="tbt-from" type="date"></label><label class="field">To date<input id="tbt-to" type="date"></label></div><button class="btn secondary" id="tbt-search-button">Search completed records</button><div id="tbt-completed-results" class="empty">Enter search criteria and select Search.</div></section>
   `, "Toolbox Talks");
 
   const siteList = document.querySelector("#tbt-site-list");
   if (siteList) [...new Set(batches.map(b => b.site_name).filter(Boolean))].sort().forEach(site => { const option=document.createElement("option"); option.value=site; siteList.append(option); });
-  document.querySelectorAll("[data-tbt-open]").forEach(btn => btn.onclick = async () => { const talk=talkById.get(btn.dataset.tbtOpen); if(!talk)return; const {data,error}=await supabase.storage.from("dgs-toolbox-talks").createSignedUrl(talk.storage_path,300); if(error)return notify(error.message); window.open(data.signedUrl,"_blank","noopener"); });
+  const librarySelect=document.querySelector("#tbt-library-select"),libraryOpen=document.querySelector("#tbt-library-open"),libraryArchive=document.querySelector("#tbt-library-archive");
+  const updateLibraryActions=()=>{const selected=librarySelect?.value; if(libraryOpen)libraryOpen.disabled=!selected; if(libraryArchive)libraryArchive.disabled=!selected;};
+  librarySelect?.addEventListener("change",updateLibraryActions);
+  if(libraryOpen)libraryOpen.onclick=async()=>{const talk=talkById.get(librarySelect.value);if(!talk?.storage_path)return;const {data,error}=await supabase.storage.from("dgs-toolbox-talks").createSignedUrl(talk.storage_path,300);if(error)return notify(error.message);window.open(data.signedUrl,"_blank","noopener");};
+  if(libraryArchive)libraryArchive.onclick=async()=>{const talk=talkById.get(librarySelect.value);if(!talk||!confirm(`Archive ${talk.reference} – ${talk.title}? Existing assignments and records will be retained.`))return;try{await edge("archive_toolbox_talk",{toolbox_talk_id:talk.id});await toolboxTalksModule();}catch(e){notify(e.message);}};
   document.querySelectorAll("[data-tbt-task-open]").forEach(btn => btn.onclick = async () => { const talk=talkById.get(btn.dataset.tbtTaskOpen); if(!talk)return; const {data,error}=await supabase.storage.from("dgs-toolbox-talks").createSignedUrl(talk.storage_path,300); if(error)return notify(error.message); window.open(data.signedUrl,"_blank","noopener"); });
   document.querySelectorAll("[data-tbt-archive]").forEach(btn => btn.onclick = async () => { if(!confirm("Archive this Toolbox Talk? Existing assignments and records will be retained."))return; try{await edge("archive_toolbox_talk",{toolbox_talk_id:btn.dataset.tbtArchive});await toolboxTalksModule();}catch(e){notify(e.message);} });
   document.querySelector("#tbt-upload-form")?.addEventListener("submit", async e => { e.preventDefault(); const form=e.currentTarget, fd=new FormData(form), file=fd.get("pdf"), err=document.querySelector("#tbt-upload-error"); if(!(file instanceof File)||!file.size)return err.textContent="Choose a PDF file."; if(file.size>50*1024*1024)return err.textContent="PDF must be 50 MB or smaller."; const path=`${crypto.randomUUID()}/${file.name.replace(/[^A-Za-z0-9._-]/g,"_")}`; const btn=form.querySelector("button[type=submit]"); btn.disabled=true; try{const {error}=await supabase.storage.from("dgs-toolbox-talks").upload(path,file,{contentType:"application/pdf",upsert:false});if(error)throw error; try{await edge("create_toolbox_talk",{reference:fd.get("reference"),title:fd.get("title"),revision:fd.get("revision"),revision_date:fd.get("revision_date")||null,review_date:fd.get("review_date")||null,storage_path:path});}catch(err2){await supabase.storage.from("dgs-toolbox-talks").remove([path]);throw err2;} notify("Toolbox Talk uploaded to the library. No users have been notified."); await toolboxTalksModule();}catch(err2){err.textContent=err2.message;btn.disabled=false;} });
