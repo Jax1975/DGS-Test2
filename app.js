@@ -209,6 +209,33 @@ document.querySelector("#deleted-users").onclick = async () => {
 
   if (error) return notify(error.message);
 
+  // Recover the original email (and original name where recorded) from the deletion audit event.
+  const deletedIds = (deletedUsers || []).map(user => user.id);
+  let deletionAudit = [];
+  if (deletedIds.length) {
+    const { data: auditRows, error: auditError } = await supabase
+      .from("dgs_audit_log")
+      .select("target_user_id,target_email,details,created_at")
+      .eq("action", "user_deleted")
+      .in("target_user_id", deletedIds)
+      .order("created_at", { ascending: false });
+    if (auditError) return notify(`Could not load original deleted-user details: ${auditError.message}`);
+    deletionAudit = auditRows || [];
+  }
+  const auditByUser = new Map();
+  for (const entry of deletionAudit) {
+    if (!auditByUser.has(entry.target_user_id)) auditByUser.set(entry.target_user_id, entry);
+  }
+  const deletedUsersWithOriginalDetails = (deletedUsers || []).map(user => {
+    const audit = auditByUser.get(user.id);
+    const details = audit?.details || {};
+    return {
+      ...user,
+      originalEmail: audit?.target_email || user.email || "Email not recorded",
+      originalName: details.full_name || details.original_name || details.previous_name || ""
+    };
+  });
+
   shell(`
     <section class="card">
       <div class="section-heading">
@@ -220,14 +247,21 @@ document.querySelector("#deleted-users").onclick = async () => {
         <input id="deleted-user-search" type="search" placeholder="Search name or email…" autocomplete="off">
       </label>
       <div class="table-wrap">
-       <table style="width:100%;table-layout:fixed">
+        <table class="deleted-users-table" style="width:100%;table-layout:fixed;border-collapse:collapse">
+          <colgroup>
+            <col style="width:20%">
+            <col style="width:32%">
+            <col style="width:15%">
+            <col style="width:15%">
+            <col style="width:18%">
+          </colgroup>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Previous Role</th>
-              <th>Deleted Date</th>
-              <th>Actions</th>
+              <th style="text-align:left;padding:12px 10px">Name</th>
+              <th style="text-align:left;padding:12px 10px">Email</th>
+              <th style="text-align:left;padding:12px 10px">Previous Role</th>
+              <th style="text-align:left;padding:12px 10px">Deleted Date</th>
+              <th style="text-align:center;padding:12px 10px">Actions</th>
             </tr>
           </thead>
           <tbody id="deleted-user-rows"></tbody>
@@ -244,20 +278,20 @@ document.querySelector("#deleted-users").onclick = async () => {
   const deletedEmpty = document.querySelector("#deleted-user-empty");
   const renderDeletedUsers = () => {
     const query = deletedSearch.value.trim().toLowerCase();
-    const filteredUsers = deletedUsers.filter(user =>
-      `${user.full_name || ""} ${user.email || ""}`.toLowerCase().includes(query)
+    const filteredUsers = deletedUsersWithOriginalDetails.filter(user =>
+      `${user.originalName} ${user.full_name || ""} ${user.originalEmail}`.toLowerCase().includes(query)
     );
     deletedRows.innerHTML = filteredUsers.map(user => `
       <tr>
-        <td>${esc(user.full_name || "Deleted User")}</td>
-        <td style="white-space:normal !important;overflow-wrap:anywhere;word-break:break-all;max-width:220px">${esc(user.email)}</td>
-        <td>${esc(user.role)}</td>
-        <td>${user.deleted_at ? new Date(user.deleted_at).toLocaleDateString("en-GB") : ""}</td>
-        <td><button class="btn primary" data-restore="${user.id}">Restore</button></td>
+        <td style="text-align:left;vertical-align:middle;padding:12px 10px;overflow-wrap:anywhere">${esc(user.originalName || "Name not recorded")}</td>
+        <td style="text-align:left;vertical-align:middle;padding:12px 10px;overflow-wrap:anywhere;word-break:break-word">${esc(user.originalEmail)}</td>
+        <td style="text-align:left;vertical-align:middle;padding:12px 10px">${esc(user.role)}</td>
+        <td style="text-align:left;vertical-align:middle;padding:12px 10px">${user.deleted_at ? new Date(user.deleted_at).toLocaleDateString("en-GB") : ""}</td>
+        <td style="text-align:center;vertical-align:middle;padding:12px 10px"><button class="btn primary" data-restore="${user.id}">Restore</button></td>
       </tr>
     `).join("");
     deletedEmpty.style.display = filteredUsers.length ? "none" : "block";
-    deletedEmpty.textContent = deletedUsers.length ? "No deleted users match your search." : "No deleted users found.";
+    deletedEmpty.textContent = deletedUsersWithOriginalDetails.length ? "No deleted users match your search." : "No deleted users found.";
     deletedRows.querySelectorAll("[data-restore]").forEach(button => {
       button.onclick = () => restoreDeletedUser(button);
     });
@@ -265,14 +299,14 @@ document.querySelector("#deleted-users").onclick = async () => {
   deletedSearch.oninput = renderDeletedUsers;
 
   const restoreDeletedUser = async button => {
-    const user = deletedUsers.find(item => item.id === button.dataset.restore);
+    const user = deletedUsersWithOriginalDetails.find(item => item.id === button.dataset.restore);
     if (!user) return;
 
-    const fullName = prompt("Enter the user's name to restore:");
+    const fullName = prompt("Enter the user's name to restore:", user.originalName || "");
     if (fullName === null) return;
     if (!fullName.trim()) return notify("Please enter the user's name.");
 
-    if (!confirm(`Restore ${fullName.trim()}? The original email and previous role will be recovered.`)) return;
+    if (!confirm(`Restore ${fullName.trim()} (${user.originalEmail})? The original email and previous role will be recovered.`)) return;
 
     button.disabled = true;
     try {
