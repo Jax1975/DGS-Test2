@@ -149,13 +149,29 @@ const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${
 async function userManagement() {
   if (!isAdmin()) return dashboard();
   currentSection = "user_management";
-  const { data: users, error } = await supabase.from("dgs_profiles").select("id,full_name,email,role,status,created_at").order("full_name");
+  const { data: users, error } = await supabase.from("dgs_profiles").select("id,full_name,email,role,status,created_at").is("deleted_at", null).order("full_name");
   if (error) return shell(`<section class="card error">${esc(error.message)}</section>`, "User Management");
-  shell(`<section class="card"><div class="section-heading"><h2>Users</h2><button class="btn primary" id="add-user">Invite user</button></div><div class="filters"><label class="field">Search by name or email<input id="user-search" placeholder="Search users…"></label><label class="field">Filter by role<select id="role-filter"><option value="">All roles</option>${ROLES.map(r=>`<option>${esc(r)}</option>`).join("")}</select></label></div><div class="table-wrap"><table class="users-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="user-rows"></tbody></table></div></section><section class="card"><h2>Audit history</h2><div id="audit-rows" class="empty">Loading audit history…</div></section>`, "User Management");
+shell(`<section class="card"><div class="section-heading"><h2>Users</h2><div style="display:flex;gap:8px"><button class="btn" id="deleted-users" style="display:${isSuper() ? "inline-block" : "none"}">Deleted Users</button><button class="btn primary" id="add-user">Invite user</button></div></div>
   const rows = document.querySelector("#user-rows");
   const render = () => { const q = document.querySelector("#user-search").value.toLowerCase(), role = document.querySelector("#role-filter").value;
-    rows.innerHTML = users.filter(u => (!role || u.role === role) && `${u.full_name || ""} ${u.email}`.toLowerCase().includes(q)).map(u => `<tr><td data-label="Name"><b>${esc(u.full_name || "—")}</b></td><td data-label="Email">${esc(u.email)}</td><td data-label="Role">${esc(u.role)}</td><td data-label="Status"><span class="status ${u.status === "active" ? "active-status" : u.status === "blocked" ? "blocked-status" : "pending-status"}">${esc(statusText(u.status))}</span></td><td data-label="Actions"><div class="row-actions"><button class="btn secondary" data-edit="${u.id}">Edit access</button><button class="btn secondary" data-email="${u.id}">Change email</button><button class="btn secondary" data-reset="${u.id}">Send reset email</button><button class="btn ${u.status === "blocked" || u.status === "pending" ? "primary" : "danger"}" data-status="${u.id}" data-next="${u.status === "blocked" || u.status === "pending" ? "active" : "blocked"}">${u.status === "blocked" ? "Restore" : u.status === "pending" ? "Approve" : "Block"}</button></div></td></tr>`).join("") || '<tr><td colspan="5">No matching users.</td></tr>';
+    rows.innerHTML = users.filter(u => (!role || u.role === role) && `${u.full_name || ""} ${u.email}`.toLowerCase().includes(q)).map(u => `<tr><td data-label="Name"><b>${esc(u.full_name || "—")}</b></td><td data-label="Email">${esc(u.email)}</td><td data-label="Role">${esc(u.role)}</td><td data-label="Status"><span class="status ${u.status === "active" ? "active-status" : u.status === "blocked" ? "blocked-status" : "pending-status"}">${esc(statusText(u.status))}</span></td><td data-label="Actions"><div class="row-actions"><button class="btn secondary" data-edit="${u.id}">Edit access</button><button class="btn secondary" data-email="${u.id}">Change email</button><button class="btn secondary" data-reset="${u.id}">Send reset email</button><button class="btn ${u.status === "blocked" || u.status === "pending" ? "primary" : "danger"}" data-status="${u.id}" data-next="${u.status === "blocked" || u.status === "pending" ? "active" : "blocked"}">${u.status === "blocked" ? "Restore" : u.status === "pending" ? "Approve" : "Block"}</button>${isSuper() ? `<button class="btn danger" data-delete="${u.id}">Delete</button>` : ""}</div></td></tr>`).join("") || '<tr><td colspan="5">No matching users.</td></tr>';
     rows.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editUser(users.find(u => u.id === b.dataset.edit)));
+  rows.querySelectorAll("[data-delete]").forEach(b => b.onclick = async () => {
+  const u = users.find(x => x.id === b.dataset.delete);
+  if (!u || !isSuper()) return;
+
+  if (!confirm(`Are you sure you want to delete ${u.full_name || u.email}?\n\nTheir account will be blocked, personal details anonymised, and historical records retained.`)) return;
+
+  try {
+    b.disabled = true;
+    await edge("delete_user", { user_id: u.id });
+    notify("User account deleted.");
+    await userManagement();
+  } catch (err) {
+    b.disabled = false;
+    notify(`Could not delete user: ${err.message}`);
+  }
+});
     rows.querySelectorAll("[data-email]").forEach(b => b.onclick = async () => {
       const u = users.find(x => x.id === b.dataset.email);
       if (!u) return;
@@ -180,6 +196,51 @@ if (!email.includes("@") || !email.split("@")[1].includes(".")) return notify("P
   };
   document.querySelector("#user-search").oninput = render; document.querySelector("#role-filter").onchange = render; render();
   document.querySelector("#add-user").onclick = inviteUser;
+document.querySelector("#deleted-users").onclick = async () => {
+  if (!isSuper()) return;
+
+  const { data: deletedUsers, error } = await supabase
+    .from("dgs_profiles")
+    .select("id,full_name,email,role,status,deleted_at")
+    .not("deleted_at", "is", null)
+    .order("deleted_at", { ascending: false });
+
+  if (error) return notify(error.message);
+
+  shell(`
+    <section class="card">
+      <div class="section-heading">
+        <h2>Deleted Users</h2>
+        <button class="btn" id="back-to-users">Back to Users</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Previous Role</th>
+              <th>Deleted Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${deletedUsers.map(u => `
+              <tr>
+                <td>${esc(u.full_name || "Deleted User")}</td>
+                <td>${esc(u.email)}</td>
+                <td>${esc(u.role)}</td>
+                <td>${u.deleted_at ? new Date(u.deleted_at).toLocaleDateString("en-GB") : ""}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+      ${deletedUsers.length ? "" : "<p>No deleted users found.</p>"}
+    </section>
+  `, "Deleted Users");
+
+  document.querySelector("#back-to-users").onclick = userManagement;
+};
   try { const {data:a,error:ae}=await supabase.from("dgs_audit_log").select("id,action,actor_email,target_email,details,created_at").order("created_at",{ascending:false}).limit(20); if(ae)throw ae; document.querySelector("#audit-rows").innerHTML=a?.length?a.map(x=>`<div class="task-row"><div><b>${esc(x.action)}</b><div class="meta">${esc(x.actor_email)} → ${esc(x.target_email || "system")} · ${new Date(x.created_at).toLocaleString("en-GB")}</div></div></div>`).join(""):'<div class="empty">No audit events recorded yet.</div>'; } catch(e){document.querySelector("#audit-rows").textContent=e.message;}
 }
 async function inviteUser() {
