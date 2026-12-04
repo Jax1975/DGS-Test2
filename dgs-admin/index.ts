@@ -140,8 +140,7 @@ Deno.serve(async req => {
       for (const siteName of siteNames) {
         const { data: batch, error: batchError } = await admin.from("dgs_toolbox_tbt_batches").insert({
           toolbox_talk_id: talkId, assigned_by: caller.id, deliverer_id: caller.id,
-          site_id: null, site_name: siteName, due_date: dueDate,
-          assigned_roles: roles, assigned_user_ids: requestedIds
+          site_id: null, site_name: siteName, due_date: dueDate
         }).select("id").single();
         if (batchError) throw batchError;
         const taskRows = selected.map((userId: string) => ({ batch_id: batch.id, user_id: userId, assigned_by: caller.id }));
