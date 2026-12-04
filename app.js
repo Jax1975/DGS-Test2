@@ -216,7 +216,7 @@ document.querySelector("#deleted-users").onclick = async () => {
         <button class="btn" id="back-to-users">Back to Users</button>
       </div>
       <div class="table-wrap">
-        <table>
+       <table style="width:100%;table-layout:fixed">
           <thead>
             <tr>
               <th>Name</th>
@@ -229,7 +229,7 @@ document.querySelector("#deleted-users").onclick = async () => {
             ${deletedUsers.map(u => `
               <tr>
                 <td>${esc(u.full_name || "Deleted User")}</td>
-<td style="overflow-wrap:anywhere;word-break:break-word">${esc(u.email)}</td>
+<td style="white-space:normal !important;overflow-wrap:anywhere;word-break:break-all;max-width:220px">${esc(u.email)}</td>
                 <td>${esc(u.role)}</td>
                 <td>${u.deleted_at ? new Date(u.deleted_at).toLocaleDateString("en-GB") : ""}</td>
               </tr>
