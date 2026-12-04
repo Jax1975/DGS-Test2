@@ -215,6 +215,10 @@ document.querySelector("#deleted-users").onclick = async () => {
         <h2>Deleted Users</h2>
         <button class="btn" id="back-to-users">Back to Users</button>
       </div>
+      <label class="field" style="display:block;max-width:420px;margin:12px 0">
+        Search deleted users by name or email
+        <input id="deleted-user-search" type="search" placeholder="Search name or email…" autocomplete="off">
+      </label>
       <div class="table-wrap">
        <table style="width:100%;table-layout:fixed">
           <thead>
@@ -226,50 +230,62 @@ document.querySelector("#deleted-users").onclick = async () => {
               <th>Actions</th>
             </tr>
           </thead>
-          <tbody>
-            ${deletedUsers.map(u => `
-              <tr>
-                <td>${esc(u.full_name || "Deleted User")}</td>
-<td style="white-space:normal !important;overflow-wrap:anywhere;word-break:break-all;max-width:220px">${esc(u.email)}</td>
-                <td>${esc(u.role)}</td>
-                <td>${u.deleted_at ? new Date(u.deleted_at).toLocaleDateString("en-GB") : ""}</td>
-                <td><button class="btn primary" data-restore="${u.id}">Restore</button></td>
-              </tr>
-            `).join("")}
-          </tbody>
+          <tbody id="deleted-user-rows"></tbody>
         </table>
       </div>
-      ${deletedUsers.length ? "" : "<p>No deleted users found.</p>"}
+      <p id="deleted-user-empty" class="empty" style="display:none"></p>
     </section>
   `, "Deleted Users");
 
   document.querySelector("#back-to-users").onclick = userManagement;
 
-  document.querySelectorAll("[data-restore]").forEach(button => {
-    button.onclick = async () => {
-      const user = deletedUsers.find(item => item.id === button.dataset.restore);
-      if (!user) return;
+  const deletedRows = document.querySelector("#deleted-user-rows");
+  const deletedSearch = document.querySelector("#deleted-user-search");
+  const deletedEmpty = document.querySelector("#deleted-user-empty");
+  const renderDeletedUsers = () => {
+    const query = deletedSearch.value.trim().toLowerCase();
+    const filteredUsers = deletedUsers.filter(user =>
+      `${user.full_name || ""} ${user.email || ""}`.toLowerCase().includes(query)
+    );
+    deletedRows.innerHTML = filteredUsers.map(user => `
+      <tr>
+        <td>${esc(user.full_name || "Deleted User")}</td>
+        <td style="white-space:normal !important;overflow-wrap:anywhere;word-break:break-all;max-width:220px">${esc(user.email)}</td>
+        <td>${esc(user.role)}</td>
+        <td>${user.deleted_at ? new Date(user.deleted_at).toLocaleDateString("en-GB") : ""}</td>
+        <td><button class="btn primary" data-restore="${user.id}">Restore</button></td>
+      </tr>
+    `).join("");
+    deletedEmpty.style.display = filteredUsers.length ? "none" : "block";
+    deletedEmpty.textContent = deletedUsers.length ? "No deleted users match your search." : "No deleted users found.";
+    deletedRows.querySelectorAll("[data-restore]").forEach(button => {
+      button.onclick = () => restoreDeletedUser(button);
+    });
+  };
+  deletedSearch.oninput = renderDeletedUsers;
 
-      const fullName = prompt("Enter the user's name to restore:");
-      if (fullName === null) return;
-      if (!fullName.trim()) return notify("Please enter the user's name.");
+  const restoreDeletedUser = async button => {
+    const user = deletedUsers.find(item => item.id === button.dataset.restore);
+    if (!user) return;
 
-      if (!confirm(`Restore ${fullName.trim()}? The original email and previous role will be recovered.`)) return;
+    const fullName = prompt("Enter the user's name to restore:");
+    if (fullName === null) return;
+    if (!fullName.trim()) return notify("Please enter the user's name.");
 
-      button.disabled = true;
-      try {
-        await edge("restore_user", {
-          user_id: user.id,
-          full_name: fullName.trim()
-        });
-        notify("User restored successfully.");
-        await userManagement();
-      } catch (error) {
-        button.disabled = false;
-        notify(`Could not restore user: ${error.message}`);
-      }
-    };
-  });
+    if (!confirm(`Restore ${fullName.trim()}? The original email and previous role will be recovered.`)) return;
+
+    button.disabled = true;
+    try {
+      await edge("restore_user", { user_id: user.id, full_name: fullName.trim() });
+      notify("User restored successfully.");
+      await userManagement();
+    } catch (error) {
+      button.disabled = false;
+      notify(`Could not restore user: ${error.message}`);
+    }
+  };
+  renderDeletedUsers();
+
 };
   try { const {data:a,error:ae}=await supabase.from("dgs_audit_log").select("id,action,actor_email,target_email,details,created_at").order("created_at",{ascending:false}).limit(20); if(ae)throw ae; document.querySelector("#audit-rows").innerHTML=a?.length?a.map(x=>`<div class="task-row"><div><b>${esc(x.action)}</b><div class="meta">${esc(x.actor_email)} → ${esc(x.target_email || "system")} · ${new Date(x.created_at).toLocaleString("en-GB")}</div></div></div>`).join(""):'<div class="empty">No audit events recorded yet.</div>'; } catch(e){document.querySelector("#audit-rows").textContent=e.message;}
 }
