@@ -229,7 +229,7 @@ document.querySelector("#deleted-users").onclick = async () => {
             ${deletedUsers.map(u => `
               <tr>
                 <td>${esc(u.full_name || "Deleted User")}</td>
-                <td>${esc(u.email)}</td>
+<td style="overflow-wrap:anywhere;word-break:break-word">${esc(u.email)}</td>
                 <td>${esc(u.role)}</td>
                 <td>${u.deleted_at ? new Date(u.deleted_at).toLocaleDateString("en-GB") : ""}</td>
               </tr>
