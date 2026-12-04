@@ -1,0 +1,539 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+const ROLES = ["Super Admin","Admin","Commercial","Estimating","Plant","Manager","Supervisor","Engineer","Operator","office","Design Team","Client","Health & Safety"];
+const json = (body: unknown, status=200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+Deno.serve(async req => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  try {
+    const url = Deno.env.get("SUPABASE_URL")!;
+    const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
+    const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    if (!service) throw new Error("Supabase service role key is not configured");
+    const authHeader = req.headers.get("Authorization") || "";
+    const callerClient = createClient(url, anon, { global: { headers: { Authorization: authHeader } } });
+    const { data: { user: caller }, error: authError } = await callerClient.auth.getUser();
+    if (authError || !caller) return json({ error: "Unauthorised" }, 401);
+    const admin = createClient(url, service);
+    const { data: actor, error: actorError } = await admin.from("dgs_profiles").select("id,email,role,status").eq("id", caller.id).single();
+    console.log("DGS ADMIN CHECK:", {
+  callerId: caller?.id,
+  actorId: actor?.id,
+  actorRole: actor?.role,
+  actorStatus: actor?.status,
+  actorError: actorError?.message
+});
+    if (actorError || actor?.status !== "active") return json({ error: "An active DGS account is required" }, 403);
+    const body = await req.json();
+    const action = body.action;
+    const targetId = body.user_id;
+    const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "cancel_toolbox_session", "signoff_toolbox_session"];
+    if (!toolboxUserActions.includes(action) && !["Super Admin", "Admin"].includes(actor.role)) {
+      return json({ error: "Administrator access required" }, 403);
+    }
+
+    // Return deleted accounts with their original details from the audit log.
+    // This action is restricted to Super Admins and runs server-side with the service key.
+    if (action === "list_deleted_users") {
+      if (actor.role !== "Super Admin") {
+        return json({ error: "Only a Super Admin can view deleted accounts" }, 403);
+      }
+
+      const { data: deletedProfiles, error: deletedProfilesError } = await admin
+        .from("dgs_profiles")
+        .select("id,full_name,email,role,status,deleted_at")
+        .not("deleted_at", "is", null)
+        .order("deleted_at", { ascending: false });
+
+      if (deletedProfilesError) throw deletedProfilesError;
+      if (!deletedProfiles?.length) return json({ success: true, users: [] });
+
+      const deletedIds = deletedProfiles.map((user: any) => user.id);
+      const { data: deletionRecords, error: deletionRecordsError } = await admin
+        .from("dgs_audit_log")
+        .select("target_user_id,target_email,details,created_at")
+        .in("target_user_id", deletedIds)
+        .eq("action", "user_deleted")
+        .order("created_at", { ascending: false });
+
+      if (deletionRecordsError) throw deletionRecordsError;
+
+      const latestDeletionByUser = new Map<string, any>();
+      for (const record of deletionRecords || []) {
+        if (!latestDeletionByUser.has(record.target_user_id)) {
+          latestDeletionByUser.set(record.target_user_id, record);
+        }
+      }
+
+      const users = deletedProfiles.map((user: any) => {
+        const deletion = latestDeletionByUser.get(user.id);
+        return {
+          id: user.id,
+          full_name: deletion?.details?.original_name || null,
+          email: deletion?.target_email || user.email,
+          role: deletion?.details?.previous_role || user.role,
+          deleted_at: user.deleted_at
+        };
+      });
+
+      return json({ success: true, users });
+    }
+
+    // Toolbox Talks: administrators manage the library and assignments.
+    if (action === "create_toolbox_talk" || action === "update_toolbox_talk" || action === "archive_toolbox_talk") {
+      if (!['Super Admin', 'Admin'].includes(actor.role)) return json({ error: "Administrator access required" }, 403);
+
+      if (action === "archive_toolbox_talk") {
+        const talkId = String(body.toolbox_talk_id || "");
+        if (!talkId) return json({ error: "A toolbox talk is required" }, 400);
+        const { error } = await admin.from("dgs_toolbox_talks").update({ status: "archived", updated_at: new Date().toISOString() }).eq("id", talkId);
+        if (error) throw error;
+        return json({ success: true });
+      }
+
+      const reference = String(body.reference || "").trim();
+      const title = String(body.title || "").trim();
+      const revision = String(body.revision || "1").trim();
+      const storage_path = String(body.storage_path || "").trim();
+      const revision_date = body.revision_date ? String(body.revision_date) : null;
+      const review_date = body.review_date ? String(body.review_date) : null;
+      if (!reference || !title || !revision || !/^[A-Za-z0-9._/-]+\.pdf$/i.test(storage_path)) {
+        return json({ error: "Reference, title, revision and a valid PDF storage path are required" }, 400);
+      }
+      const record = { reference, title, revision, storage_path, revision_date, review_date, status: "active", uploaded_by: caller.id, updated_at: new Date().toISOString() };
+      if (action === "create_toolbox_talk") {
+        const { data, error } = await admin.from("dgs_toolbox_talks").insert(record).select("id").single();
+        if (error) throw error;
+        return json({ success: true, toolbox_talk_id: data.id });
+      }
+      const talkId = String(body.toolbox_talk_id || "");
+      if (!talkId) return json({ error: "A toolbox talk is required" }, 400);
+      const { data, error } = await admin.from("dgs_toolbox_talks").update(record).eq("id", talkId).select("id").single();
+      if (error) throw error;
+      return json({ success: true, toolbox_talk_id: data.id });
+    }
+
+    if (action === "assign_toolbox_talk") {
+      if (!['Super Admin', 'Admin'].includes(actor.role)) return json({ error: "Administrator access required" }, 403);
+      const talkId = String(body.toolbox_talk_id || "");
+      const delivererId = String(body.deliverer_id || "");
+      const siteName = String(body.site_name || "").trim();
+      const roles = Array.isArray(body.roles) ? [...new Set(body.roles.map((v: any) => String(v)))] : [];
+      const requestedIds = Array.isArray(body.user_ids) ? [...new Set(body.user_ids.map((v: any) => String(v)))] : [];
+      const dueDate = body.due_date ? String(body.due_date) : null;
+      if (!talkId || !delivererId || !siteName || (!roles.length && !requestedIds.length)) return json({ error: "Select a toolbox talk, deliverer, site and at least one user or role" }, 400);
+      if (roles.some((r: string) => !ROLES.includes(r))) return json({ error: "One or more selected roles are invalid" }, 400);
+      const { data: talk, error: talkError } = await admin.from("dgs_toolbox_talks").select("id,status").eq("id", talkId).single();
+      if (talkError) throw talkError;
+      if (talk.status !== "active") return json({ error: "Archived toolbox talks cannot be assigned" }, 400);
+      const { data: deliverer, error: delivererError } = await admin.from("dgs_profiles").select("id,status").eq("id", delivererId).single();
+      if (delivererError || deliverer?.status !== "active") return json({ error: "The assigned deliverer must be an active user" }, 400);
+      let query = admin.from("dgs_profiles").select("id,role").eq("status", "active").is("deleted_at", null);
+      const { data: activeProfiles, error: profilesError } = await query;
+      if (profilesError) throw profilesError;
+      const selected = (activeProfiles || []).filter((p: any) => requestedIds.includes(p.id) || roles.includes(p.role)).map((p: any) => p.id);
+      if (!selected.length) return json({ error: "No active users matched the selected users or roles" }, 400);
+      const { data: batch, error: batchError } = await admin.from("dgs_toolbox_tbt_batches").insert({
+        toolbox_talk_id: talkId, assigned_by: caller.id, deliverer_id: delivererId,
+        site_id: body.site_id || null, site_name: siteName, due_date: dueDate,
+        assigned_roles: roles, assigned_user_ids: requestedIds
+      }).select("id").single();
+      if (batchError) throw batchError;
+      const taskRows = selected.map((userId: string) => ({ batch_id: batch.id, user_id: userId, assigned_by: caller.id }));
+      const { error: tasksError } = await admin.from("dgs_toolbox_tbt_tasks").insert(taskRows);
+      if (tasksError) {
+        await admin.from("dgs_toolbox_tbt_batches").delete().eq("id", batch.id);
+        throw tasksError;
+      }
+      return json({ success: true, batch_id: batch.id, assigned_count: selected.length });
+    }
+
+    // Create the session before any signature is uploaded. Storage RLS uses the
+    // session UUID as the first folder in each signature object path.
+    if (action === "create_toolbox_session") {
+      if (!["Super Admin", "Admin", "Manager", "Supervisor"].includes(actor.role)) return json({ error: "Supervisor access is required to record attendance" }, 403);
+      const batchId = String(body.batch_id || "");
+      const siteName = String(body.site_name || "").trim();
+      const deliveredOn = String(body.delivered_on || new Date().toISOString().slice(0, 10));
+      if (!batchId || !siteName || !/^\d{4}-\d{2}-\d{2}$/.test(deliveredOn)) return json({ error: "Assignment, site and date are required" }, 400);
+      const { data: batch, error: batchError } = await admin.from("dgs_toolbox_tbt_batches").select("id,toolbox_talk_id,deliverer_id,site_id,site_name").eq("id", batchId).single();
+      if (batchError) throw batchError;
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").insert({
+        batch_id: batch.id, toolbox_talk_id: batch.toolbox_talk_id, site_id: body.site_id || batch.site_id || null,
+        site_name: siteName, delivered_on: deliveredOn, supervisor_id: caller.id,
+        deliverer_id: batch.deliverer_id, supervisor_name: String(body.supervisor_name || actor.email || "")
+      }).select("id").single();
+      if (sessionError) throw sessionError;
+      return json({ success: true, session_id: session.id });
+    }
+
+    // Save attendee details only after their signatures have uploaded into the
+    // session-specific folder, allowing the storage policy to verify the session.
+    if (action === "save_toolbox_attendees") {
+      const sessionId = String(body.session_id || "");
+      const attendees = Array.isArray(body.attendees) ? body.attendees : [];
+      if (!sessionId || !attendees.length) return json({ error: "Session and at least one attendee are required" }, 400);
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,supervisor_id,submitted_at").eq("id", sessionId).single();
+      if (sessionError) throw sessionError;
+      if (session.supervisor_id !== caller.id) return json({ error: "Only the supervisor who created this attendance record can save attendees" }, 403);
+      if (session.submitted_at) return json({ error: "This attendance record has already been submitted" }, 409);
+      const attendeeRows = attendees.map((a: any, index: number) => ({
+        session_id: session.id, row_number: index + 1, user_id: a.user_id || null,
+        attendee_name: String(a.attendee_name || "").trim(), company: String(a.company || "").trim(),
+        signature_path: String(a.signature_path || "").trim()
+      }));
+      if (attendeeRows.some((a: any) => !a.attendee_name || !a.company || !a.signature_path.startsWith(`${sessionId}/`) || !/^[A-Za-z0-9._/-]+\.(png|jpg|jpeg)$/i.test(a.signature_path))) {
+        return json({ error: "Every attendee needs a name, company and signature saved in this session's folder" }, 400);
+      }
+      const linkedIds = attendeeRows.filter((a: any) => a.user_id).map((a: any) => a.user_id);
+      if (linkedIds.length) {
+        const { data: validUsers, error: validUsersError } = await admin.from("dgs_profiles").select("id").in("id", linkedIds).eq("status", "active");
+        if (validUsersError) throw validUsersError;
+        if (validUsers?.length !== new Set(linkedIds).size) return json({ error: "An attendee is not a current active user" }, 400);
+      }
+      const { error: attendeesError } = await admin.from("dgs_toolbox_tbt_attendees").insert(attendeeRows);
+      if (attendeesError) throw attendeesError;
+      return json({ success: true, attendee_count: attendeeRows.length });
+    }
+
+    // Remove a draft session if an upload or attendee save fails.
+    if (action === "cancel_toolbox_session") {
+      const sessionId = String(body.session_id || "");
+      if (!sessionId) return json({ error: "Session is required" }, 400);
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,supervisor_id,submitted_at").eq("id", sessionId).single();
+      if (sessionError) throw sessionError;
+      if (session.supervisor_id !== caller.id || session.submitted_at) return json({ error: "This draft session cannot be cancelled by this account" }, 403);
+      const { error: deleteAttendeesError } = await admin.from("dgs_toolbox_tbt_attendees").delete().eq("session_id", sessionId);
+      if (deleteAttendeesError) throw deleteAttendeesError;
+      const { error: deleteSessionError } = await admin.from("dgs_toolbox_tbt_sessions").delete().eq("id", sessionId);
+      if (deleteSessionError) throw deleteSessionError;
+      return json({ success: true });
+    }
+
+    if (action === "signoff_toolbox_session") {
+      const sessionId = String(body.session_id || "");
+      const signaturePath = String(body.deliverer_signature_path || "").trim();
+      const delivererName = String(body.deliverer_name || "").trim();
+      if (!sessionId || !delivererName || !signaturePath.startsWith(`${sessionId}/`) || !/^[A-Za-z0-9._/-]+\.(png|jpg|jpeg)$/i.test(signaturePath)) return json({ error: "Session, deliverer name and signature saved in this session's folder are required" }, 400);
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,batch_id,deliverer_id,submitted_at").eq("id", sessionId).single();
+      if (sessionError) throw sessionError;
+      if (session.deliverer_id !== caller.id) return json({ error: "Only the assigned deliverer can sign off this toolbox talk" }, 403);
+      if (session.submitted_at) return json({ error: "This toolbox talk has already been submitted" }, 409);
+      const { data: attendees, error: attendeesError } = await admin.from("dgs_toolbox_tbt_attendees").select("user_id").eq("session_id", sessionId);
+      if (attendeesError) throw attendeesError;
+      if (!attendees?.length) return json({ error: "The attendance record is empty" }, 400);
+      // Complete every outstanding task in this assignment batch after the
+      // assigned deliverer signs off. External attendees have no user_id, so
+      // completion must not depend on the attendee list's linked user IDs.
+      const completedAt = new Date().toISOString();
+      const { data: batchTasks, error: batchTasksError } = await admin
+        .from("dgs_toolbox_tbt_tasks")
+        .select("id")
+        .eq("batch_id", session.batch_id)
+        .eq("status", "outstanding");
+      if (batchTasksError) throw batchTasksError;
+
+      const taskIds = (batchTasks || []).map((task: any) => task.id);
+      if (taskIds.length) {
+        const { error: completionError } = await admin.from("dgs_toolbox_tbt_tasks").update({
+          status: "completed", completed_at: completedAt, completed_session_id: sessionId
+        }).in("id", taskIds);
+        if (completionError) throw completionError;
+      }
+
+      const { error: updateError } = await admin.from("dgs_toolbox_tbt_sessions").update({
+        deliverer_name: delivererName, deliverer_signature_path: signaturePath,
+        deliverer_signed_at: completedAt, submitted_at: completedAt
+      }).eq("id", sessionId).is("submitted_at", null);
+      if (updateError) throw updateError;
+      return json({ success: true, completed_task_count: taskIds.length, submitted_at: completedAt });
+    }
+
+    let target: any = null;
+    if (targetId) {
+     const { data, error } = await admin.from("dgs_profiles").select("id,email,full_name,role,status,deleted_at").eq("id", targetId).single();
+      if (error) return json({ error: "User not found" }, 404);
+      target = data;
+      if (target.role === "Super Admin" && actor.role !== "Super Admin") return json({ error: "Only a Super Admin can manage a Super Admin account" }, 403);
+    }
+    if (action === "invite_user") {
+      const email = String(body.email || "").trim().toLowerCase();
+      const role = String(body.role || "Operator");
+      if (!email || !ROLES.includes(role)) return json({ error: "Valid email and role are required" }, 400);
+      if (role === "Super Admin" && actor.role !== "Super Admin") return json({ error: "Only a Super Admin can create a Super Admin" }, 403);
+      const { data, error } = await admin.auth.admin.inviteUserByEmail(email, { data: { full_name: String(body.full_name || "") } });
+      if (error) throw error;
+      const newUser = data.user;
+      await admin.from("dgs_profiles").upsert({ id: newUser.id, email, full_name: String(body.full_name || ""), role, status: "pending" });
+      await admin.from("dgs_audit_log").insert({ actor_id: caller.id, actor_email: actor.email, target_user_id: newUser.id, target_email: email, action: "user_invited", details: { role } });
+      return json({ success: true });
+    }
+if (action === "delete_user") {
+  if (actor.role !== "Super Admin") {
+    return json({ error: "Only a Super Admin can delete accounts" }, 403);
+  }
+
+  if (targetId === caller.id) {
+    return json({ error: "You cannot delete your own account" }, 400);
+  }
+
+  if (target.deleted_at) {
+    return json({ error: "This account has already been deleted" }, 400);
+  }
+
+  const deletedEmail = `deleted-${targetId}@deleted.invalid`;
+
+  const { error: authError } = await admin.auth.admin.updateUserById(targetId, {
+    ban_duration: "876000h",
+    email: deletedEmail,
+    email_confirm: true,
+    user_metadata: { full_name: "Deleted User" }
+  });
+
+  if (authError) throw authError;
+
+  const { error: profileError } = await admin.from("dgs_profiles")
+    .update({
+      full_name: "Deleted User",
+      email: deletedEmail,
+      status: "blocked",
+      deleted_at: new Date().toISOString(),
+      deleted_by: caller.id,
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", targetId);
+
+  if (profileError) throw profileError;
+
+  const { error: auditError } = await admin.from("dgs_audit_log").insert({
+    actor_id: caller.id,
+    actor_email: actor.email,
+    target_user_id: targetId,
+    target_email: target.email,
+    action: "user_deleted",
+    details: {
+      previous_role: target.role,
+      original_name: target.full_name || null,
+      deletion_type: "anonymised_soft_delete"
+    }
+  });
+
+  if (auditError) throw auditError;
+
+  return json({ success: true });
+  }
+    if (action === "publish_handbook") {
+      const revision_number = String(body.revision_number || "").trim();
+      const issue_date = String(body.issue_date || "");
+      const due_date = String(body.due_date || "");
+      const storage_path = String(body.storage_path || "");
+      const revision_notes = String(body.revision_notes || "");
+
+      if (
+        !revision_number ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(issue_date) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(due_date) ||
+        !/^[A-Za-z0-9._/-]+\.pdf$/i.test(storage_path)
+      ) {
+        return json({ error: "A revision number, valid issue date, due date and PDF storage path are required" }, 400);
+      }
+
+      if (due_date < new Date().toISOString().slice(0, 10)) {
+        return json({ error: "The acknowledgement due date must be today or later" }, 400);
+      }
+
+      const { data, error } = await admin.rpc("dgs_publish_handbook", {
+        p_revision_number: revision_number,
+        p_issue_date: issue_date,
+        p_revision_notes: revision_notes,
+        p_storage_path: storage_path,
+        p_due_date: due_date,
+        p_published_by: caller.id
+      });
+
+      if (error) throw error;
+      return json({ success: true, revision_id: data });
+    }
+
+    if (action === "acknowledge_handbook") {
+      const revision_id = String(body.revision_id || "");
+
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(revision_id)) {
+        return json({ error: "A valid handbook revision is required" }, 400);
+      }
+
+      const { data, error } = await admin.rpc("dgs_acknowledge_handbook", {
+        p_revision_id: revision_id,
+        p_user_id: caller.id
+      });
+
+      if (error) throw error;
+      return json({ success: true, acknowledged_at: data });
+    }
+    if (!target) return json({ error: "A target user is required" }, 400);
+if (action === "update_email") {
+  const email = String(body.email || "").trim().toLowerCase();
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return json({ error: "A valid email address is required" }, 400);
+  }
+
+  const { error: authUpdateError } =
+    await admin.auth.admin.updateUserById(targetId, {
+      email,
+      email_confirm: true
+    });
+
+  if (authUpdateError) throw authUpdateError;
+
+  const { error: profileUpdateError } = await admin
+    .from("dgs_profiles")
+    .update({
+      email,
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", targetId);
+
+  if (profileUpdateError) throw profileUpdateError;
+
+  await admin.from("dgs_audit_log").insert({
+    actor_id: caller.id,
+    actor_email: actor.email,
+    target_user_id: targetId,
+    target_email: email,
+    action: "user_email_changed",
+    details: {
+      previous_email: target.email,
+      new_email: email
+    }
+  });
+
+  return json({ success: true });
+}
+if (action === "restore_user") {
+  if (actor.role !== "Super Admin") {
+    return json({ error: "Only a Super Admin can restore accounts" }, 403);
+  }
+
+  if (!target.deleted_at) {
+    return json({ error: "This account is not deleted" }, 400);
+  }
+
+  // Recover the original email, name and role from the deletion audit record.
+  const { data: deletionRecord, error: auditLookupError } = await admin
+    .from("dgs_audit_log")
+    .select("target_email,details")
+    .eq("target_user_id", targetId)
+    .eq("action", "user_deleted")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (auditLookupError) throw auditLookupError;
+
+  const originalEmail = String(deletionRecord?.target_email || "").trim().toLowerCase();
+  const fullName = String(body.full_name || deletionRecord?.details?.original_name || "").trim();
+  const previousRole = deletionRecord?.details?.previous_role || target.role;
+
+  if (!fullName) {
+    return json({ error: "The user's original name is unavailable. Please enter a name to restore the account" }, 400);
+  }
+
+  if (!originalEmail || !originalEmail.includes("@")) {
+    return json({ error: "The original email address could not be recovered" }, 400);
+  }
+
+  if (!ROLES.includes(previousRole)) {
+    return json({ error: "The user's previous role could not be verified" }, 400);
+  }
+
+  // Check that another profile is not already using this email.
+  const { data: existingProfile, error: duplicateError } = await admin
+    .from("dgs_profiles")
+    .select("id")
+    .eq("email", originalEmail)
+    .neq("id", targetId)
+    .maybeSingle();
+
+  if (duplicateError) throw duplicateError;
+
+  if (existingProfile) {
+    return json({ error: "That email address is already being used by another account" }, 409);
+  }
+
+  // Restore the Auth account and remove its login ban.
+  const { error: authRestoreError } = await admin.auth.admin.updateUserById(targetId, {
+    email: originalEmail,
+    email_confirm: true,
+    ban_duration: "none",
+    user_metadata: { full_name: fullName }
+  });
+
+  if (authRestoreError) throw authRestoreError;
+
+  // Restore the existing profile, keeping its original user ID.
+  const { error: profileRestoreError } = await admin
+    .from("dgs_profiles")
+    .update({
+      full_name: fullName,
+      email: originalEmail,
+      role: previousRole,
+      status: "active",
+      deleted_at: null,
+      deleted_by: null,
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", targetId);
+
+  if (profileRestoreError) throw profileRestoreError;
+
+  // Record the restoration in the audit log.
+  const { error: restoreAuditError } = await admin
+    .from("dgs_audit_log")
+    .insert({
+      actor_id: caller.id,
+      actor_email: actor.email,
+      target_user_id: targetId,
+      target_email: originalEmail,
+      action: "user_restored",
+      details: {
+        restored_role: previousRole
+      }
+    });
+
+  if (restoreAuditError) throw restoreAuditError;
+
+  return json({ success: true });
+}
+
+
+    
+    if (action === "set_status") {
+      const status = String(body.status);
+      if (!["active","blocked","pending","rejected"].includes(status)) return json({ error: "Invalid account status" }, 400);
+      const { error } = await admin.from("dgs_profiles").update({ status, updated_at: new Date().toISOString() }).eq("id", targetId);
+      if (error) throw error;
+      if (status === "blocked") await admin.auth.admin.updateUserById(targetId, { ban_duration: "876000h" });
+      else await admin.auth.admin.updateUserById(targetId, { ban_duration: "none" });
+      await admin.from("dgs_audit_log").insert({ actor_id: caller.id, actor_email: actor.email, target_user_id: targetId, target_email: target.email, action: "account_status_changed", details: { from: target.status, to: status } });
+      return json({ success: true });
+    }
+    if (action === "update_user") {
+      const role = String(body.role || target.role);
+      if (!ROLES.includes(role)) return json({ error: "Invalid role" }, 400);
+      if (role === "Super Admin" && actor.role !== "Super Admin") return json({ error: "Only a Super Admin can assign the Super Admin role" }, 403);
+      if (target.role === "Super Admin" && actor.role !== "Super Admin") return json({ error: "Only a Super Admin can edit this account" }, 403);
+      const { error: profileError } = await admin.from("dgs_profiles").update({ role, full_name: String(body.full_name ?? ""), updated_at: new Date().toISOString() }).eq("id", targetId);
+      if (profileError) throw profileError;
+      if (Array.isArray(body.permissions)) {
+        const valid = body.permissions.filter((p: any) => typeof p.app_key === "string" && typeof p.allowed === "boolean");
+        const { error: deleteError } = await admin.from("dgs_user_permissions").delete().eq("user_id", targetId);
+        if (deleteError) throw deleteError;
+        if (valid.length) { const { error } = await admin.from("dgs_user_permissions").insert(valid.map((p: any) => ({ user_id: targetId, app_key: p.app_key, allowed: p.allowed }))); if (error) throw error; }
+      }
+      await admin.from("dgs_audit_log").insert({ actor_id: caller.id, actor_email: actor.email, target_user_id: targetId, target_email: target.email, action: "user_permissions_changed", details: { old_role: target.role, new_role: role, permissions: Array.isArray(body.permissions) ? body.permissions : [] } });
+      return json({ success: true });
+    }
+    return json({ error: "Unknown action" }, 400);
+  } catch (error) { console.error(error); return json({ error: error instanceof Error ? error.message : "Unexpected server error" }, 500); }
+});
