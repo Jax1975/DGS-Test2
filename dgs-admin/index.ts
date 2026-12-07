@@ -183,10 +183,27 @@ Deno.serve(async req => {
         const { data: site, error: siteError } = await admin.from("dgs_sites").select("id,site_name").ilike("site_name", siteName).eq("active", true).maybeSingle();
         if (siteError) throw siteError;
         if (!site) return json({ error: `Site ${siteName} is not in the permanent site register. Add it to the site list and try again.` }, 400);
-        const { data: existingBatch, error: existingBatchError } = await admin.from("dgs_toolbox_tbt_batches")
-          .select("id").eq("toolbox_talk_id", talkId).ilike("site_name", site.site_name).limit(1).maybeSingle();
+        const { data: existingBatches, error: existingBatchError } = await admin.from("dgs_toolbox_tbt_batches")
+          .select("id").eq("toolbox_talk_id", talkId).ilike("site_name", site.site_name);
         if (existingBatchError) throw existingBatchError;
-        if (existingBatch) return json({ error: `${site.site_name} already has an assignment for this Toolbox Talk. Remove the previous assignment before creating it again.` }, 409);
+
+        // A removed assignment should not block a new one. If an earlier
+        // removal left an empty batch row behind, safely clean up that orphan.
+        // Never remove a batch that still has tasks or attendance sessions.
+        for (const existingBatch of existingBatches || []) {
+          const [{ data: existingTasks, error: existingTasksError }, { data: existingSessions, error: existingSessionsError }] = await Promise.all([
+            admin.from("dgs_toolbox_tbt_tasks").select("id").eq("batch_id", existingBatch.id).limit(1),
+            admin.from("dgs_toolbox_tbt_sessions").select("id").eq("batch_id", existingBatch.id).limit(1)
+          ]);
+          if (existingTasksError) throw existingTasksError;
+          if (existingSessionsError) throw existingSessionsError;
+          if ((existingTasks || []).length === 0 && (existingSessions || []).length === 0) {
+            const { error: orphanDeleteError } = await admin.from("dgs_toolbox_tbt_batches").delete().eq("id", existingBatch.id);
+            if (orphanDeleteError) throw new Error(`Could not clear the previous empty assignment for ${site.site_name}: ${orphanDeleteError.message}`);
+          } else {
+            return json({ error: `${site.site_name} already has an assignment for this Toolbox Talk. Remove the previous assignment before creating it again.` }, 409);
+          }
+        }
         validatedSites.push(site);
       }
       const createdBatches: string[] = [];
@@ -234,8 +251,16 @@ Deno.serve(async req => {
         const { error: sessionDeleteError } = await admin.from("dgs_toolbox_tbt_sessions").delete().in("id", sessionIds);
         if (sessionDeleteError) throw sessionDeleteError;
       }
-      const { error: batchDeleteError } = await admin.from("dgs_toolbox_tbt_batches").delete().eq("id", batchId);
+      const { data: deletedBatch, error: batchDeleteError } = await admin.from("dgs_toolbox_tbt_batches")
+        .delete().eq("id", batchId).select("id").maybeSingle();
       if (batchDeleteError) throw batchDeleteError;
+      if (!deletedBatch) {
+        // Do not report success if the parent batch still exists.
+        const { data: remainingBatch, error: verifyBatchError } = await admin.from("dgs_toolbox_tbt_batches")
+          .select("id").eq("id", batchId).maybeSingle();
+        if (verifyBatchError) throw verifyBatchError;
+        if (remainingBatch) throw new Error("The tasks and attendance were removed, but the site assignment itself could not be deleted. Check DELETE permission on dgs_toolbox_tbt_batches for service_role.");
+      }
       let storageWarning: string | null = null;
       if (signaturePaths.length) {
         const { error: storageDeleteError } = await admin.storage.from("dgs-toolbox-signatures").remove(signaturePaths);
