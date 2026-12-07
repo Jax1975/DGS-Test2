@@ -27,11 +27,58 @@ Deno.serve(async req => {
     const body = await req.json();
     const action = body.action;
     const targetId = body.user_id;
-    const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "get_toolbox_session_attendees", "cancel_toolbox_session", "signoff_toolbox_session", "search_toolbox_users"];
+    const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "get_toolbox_session_attendees", "cancel_toolbox_session", "signoff_toolbox_session", "search_toolbox_users", "get_toolbox_pdf_assets"];
     const toolboxAdminActions = ["list_tbt_sites", "create_tbt_site", "create_toolbox_talk", "update_toolbox_talk", "archive_toolbox_talk", "assign_toolbox_talk", "remove_toolbox_assignment"];
     const isToolboxAdmin = ["Super Admin", "Admin", "Health & Safety"].includes(actor.role);
     if (!toolboxUserActions.includes(action) && !toolboxAdminActions.includes(action) && !isToolboxAdmin) {
       return json({ error: "Administrator access required" }, 403);
+    }
+
+    // Create short-lived signed URLs for the original TBT and its signature images.
+    // The service-role client reads the private bucket so browser Storage RLS does
+    // not incorrectly mask existing signature objects as "Object not found".
+    if (action === "get_toolbox_pdf_assets") {
+      const sessionId = String(body.session_id || "");
+      if (!sessionId) return json({ error: "A completed attendance session is required" }, 400);
+      const { data: record, error: recordError } = await admin.from("dgs_toolbox_tbt_sessions")
+        .select("id,batch_id,toolbox_talk_id,supervisor_id,deliverer_id,submitted_at,deliverer_signature_path")
+        .eq("id", sessionId).single();
+      if (recordError) throw recordError;
+      if (!record.submitted_at) return json({ error: "This Toolbox Talk has not been signed off yet" }, 409);
+
+      let authorised = isToolboxAdmin || record.supervisor_id === caller.id || record.deliverer_id === caller.id;
+      if (!authorised && record.batch_id) {
+        const { data: assigned, error: assignedError } = await admin.from("dgs_toolbox_tbt_tasks")
+          .select("id").eq("batch_id", record.batch_id).eq("user_id", caller.id).maybeSingle();
+        if (assignedError) throw assignedError;
+        authorised = !!assigned;
+      }
+      if (!authorised) return json({ error: "You are not authorised to download this completed Toolbox Talk" }, 403);
+
+      const [{ data: talk, error: talkError }, { data: attendees, error: attendeesError }] = await Promise.all([
+        admin.from("dgs_toolbox_talks").select("storage_path").eq("id", record.toolbox_talk_id).single(),
+        admin.from("dgs_toolbox_tbt_attendees").select("signature_path").eq("session_id", sessionId).order("row_number")
+      ]);
+      if (talkError) throw talkError;
+      if (attendeesError) throw attendeesError;
+      if (!talk?.storage_path) return json({ error: "The original Toolbox Talk PDF could not be located" }, 404);
+
+      const { data: original, error: originalError } = await admin.storage.from("dgs-toolbox-talks").createSignedUrl(talk.storage_path, 180);
+      if (originalError) throw originalError;
+      const attendeeSignatures = [];
+      for (const attendee of attendees || []) {
+        if (!attendee.signature_path) continue;
+        const { data, error } = await admin.storage.from("dgs-toolbox-signatures").createSignedUrl(attendee.signature_path, 180);
+        if (error) throw error;
+        attendeeSignatures.push({ path: attendee.signature_path, url: data.signedUrl });
+      }
+      let delivererSignatureUrl: string | null = null;
+      if (record.deliverer_signature_path) {
+        const { data, error } = await admin.storage.from("dgs-toolbox-signatures").createSignedUrl(record.deliverer_signature_path, 180);
+        if (error) throw error;
+        delivererSignatureUrl = data.signedUrl;
+      }
+      return json({ success: true, original_url: original.signedUrl, attendee_signatures: attendeeSignatures, deliverer_signature_url: delivererSignatureUrl });
     }
 
     if (action === "search_toolbox_users") {

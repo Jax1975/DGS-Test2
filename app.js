@@ -511,8 +511,12 @@ async function downloadCompletedToolboxTalk(sessionId, button) {
     if (attendeesError) throw attendeesError;
     if (!talk?.storage_path) throw new Error("The original Toolbox Talk PDF could not be located.");
 
-    const { data: originalBlob, error: originalError } = await supabase.storage.from("dgs-toolbox-talks").download(talk.storage_path);
-    if (originalError) throw originalError;
+    // Generate short-lived asset URLs server-side. This avoids browser Storage RLS
+    // returning "Object not found" for valid signature objects during PDF assembly.
+    const assets = await edge("get_toolbox_pdf_assets", { session_id: sessionId });
+    const originalResponse = await fetch(assets.original_url);
+    if (!originalResponse.ok) throw new Error(`Could not retrieve the original Toolbox Talk PDF (HTTP ${originalResponse.status}).`);
+    const originalBlob = await originalResponse.blob();
     const mergedPdf = await PDFDocument.load(await originalBlob.arrayBuffer());
     const font = await mergedPdf.embedFont(StandardFonts.Helvetica);
     const boldFont = await mergedPdf.embedFont(StandardFonts.HelveticaBold);
@@ -533,11 +537,16 @@ async function downloadCompletedToolboxTalk(sessionId, button) {
     drawText(`Signed off: ${signedAt}`, margin, 10); y -= 20; line();
     drawText("ATTENDANCE REGISTER", margin, 12, true); y -= 25;
 
+    const attendeeAssetByPath = new Map((assets.attendee_signatures || []).map(item => [item.path, item.url]));
     const loadSignature = async path => {
       if (!path) return null;
-      const { data, error } = await supabase.storage.from("dgs-toolbox-signatures").download(path);
-      if (error) throw error;
-      return mergedPdf.embedPng(await data.arrayBuffer());
+      const signedUrl = path === sessionRow.deliverer_signature_path
+        ? assets.deliverer_signature_url
+        : attendeeAssetByPath.get(path);
+      if (!signedUrl) throw new Error(`A signature download link could not be created for ${path.split('/').pop()}.`);
+      const response = await fetch(signedUrl);
+      if (!response.ok) throw new Error(`Could not retrieve signature ${path.split('/').pop()} (HTTP ${response.status}).`);
+      return mergedPdf.embedPng(await response.arrayBuffer());
     };
     for (let i=0; i<(attendees || []).length; i++) {
       const attendee = attendees[i];
