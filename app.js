@@ -5,6 +5,61 @@ import { mountPlantChecks } from "./modules/plant-checks/plant-checks.js";
 import { mountPlantRegister } from "./modules/plant-checks/plant-register.js";
 import { mountSiteRegister } from "./modules/site-register.js";
 
+// DGS V82 visual theme: consistent DGS green controls and deep-green app canvas.
+(function applyDgsGreenTheme() {
+  const styleId = "dgs-v82-green-theme";
+  if (document.getElementById(styleId)) return;
+  const style = document.createElement("style");
+  style.id = styleId;
+  style.textContent = `
+    :root {
+      --dgs-green: #168447;
+      --dgs-green-dark: #0f3b2c;
+      --dgs-green-deep: #0b3024;
+      --dgs-green-hover: #116b39;
+      --dgs-field-border: #b9c9bf;
+      --dgs-surface: #ffffff;
+    }
+    html, body { min-height:100%; background:var(--dgs-green-dark) !important; }
+    body { color:#f7fbf8; }
+    #app { min-height:100vh; background:var(--dgs-green-dark) !important; }
+    .topbar { background:var(--dgs-green-deep) !important; color:#fff !important; border-bottom:1px solid #285743 !important; }
+    .sidebar { background:#10402f !important; color:#f5faf6 !important; border-right:1px solid #285743 !important; }
+    .sidebar-label, .signed-in { color:#e4f0e8 !important; }
+    .page { background:var(--dgs-green-dark) !important; color:#f7fbf8 !important; }
+    .page-heading, .page-heading h1, .page-heading .muted, .eyebrow { color:#f4faf6 !important; }
+    .card, .app-tile, .auth, .modal-content {
+      background:#fff !important; color:#17251d !important;
+      border-color:#d5e1d9 !important;
+    }
+    .card h1, .card h2, .card h3, .app-tile h3 { color:#17251d !important; }
+    .muted, .meta, .empty, .auth-foot { color:#52665a !important; }
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+      background:#fff !important; color:#17251d !important;
+      border:1px solid var(--dgs-field-border) !important;
+    }
+    input::placeholder, textarea::placeholder { color:#718278 !important; opacity:1; }
+    .btn.primary, button.btn.primary, .nav-item.selected,
+    .tabs .btn.active, .btn.active {
+      background:var(--dgs-green) !important; border-color:var(--dgs-green) !important;
+      color:#fff !important;
+    }
+    .btn.primary:hover, button.btn.primary:hover, .nav-item.selected:hover,
+    .tabs .btn.active:hover, .btn.active:hover {
+      background:var(--dgs-green-hover) !important; border-color:var(--dgs-green-hover) !important;
+    }
+    .nav-item { color:#eaf4ed !important; }
+    .nav-item:hover { background:#1a573e !important; }
+    .btn.secondary, .btn.return { background:#fff !important; color:#17452f !important; border-color:#b9c9bf !important; }
+    .status.active-status { background:#e4f4e9 !important; color:#17643a !important; }
+    .table-wrap, table { color:#17251d; }
+    @media (max-width:760px) {
+      .sidebar { background:#10402f !important; }
+    }
+  `;
+  document.head.appendChild(style);
+})();
+
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
 });

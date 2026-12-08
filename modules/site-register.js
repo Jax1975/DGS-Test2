@@ -11,7 +11,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
     <style>
       .sr-wrap{display:grid;gap:16px;color:var(--text,#172033)}.sr-card{background:#fff;border:1px solid #dbe2ea;border-radius:12px;padding:18px}
       .sr-toolbar,.sr-actions{display:flex;gap:9px;align-items:center;justify-content:space-between;flex-wrap:wrap}.sr-tabs{display:flex;gap:8px;flex-wrap:wrap}
-      .sr-btn{border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;background:#fff;color:#172033;font:inherit;cursor:pointer}.sr-btn.primary{background:#17365d;color:#fff;border-color:#17365d}.sr-btn.danger{color:#9f2020;border-color:#e6b8b8}.sr-btn:disabled{opacity:.55;cursor:wait}
+      .sr-btn{border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;background:#fff;color:#172033;font:inherit;cursor:pointer}.sr-btn.primary{background:#168447;color:#fff;border-color:#168447}.sr-btn.danger{color:#9f2020;border-color:#e6b8b8}.sr-btn:disabled{opacity:.55;cursor:wait}
       .sr-form{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.sr-form label{display:grid;gap:6px;flex:1;min-width:220px;font-weight:600}.sr-form input{padding:10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit}
       .sr-table-wrap{overflow:auto}.sr-table{width:100%;border-collapse:collapse}.sr-table th,.sr-table td{text-align:left;padding:11px;border-bottom:1px solid #e5eaf0}.sr-table th{background:#f7f9fc}.sr-muted{color:#64748b;font-size:13px}.sr-status{min-height:20px;color:#526174;font-size:13px}
       @media(max-width:600px){.sr-card{padding:13px}.sr-table{font-size:13px}}

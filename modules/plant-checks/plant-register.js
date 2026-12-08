@@ -24,7 +24,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
       .pr-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
       .pr-tabs{display:flex;gap:8px;flex-wrap:wrap}
       .pr-tab,.pr-btn{border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;background:#fff;color:#172033;font:inherit;cursor:pointer}
-      .pr-tab[aria-selected="true"],.pr-btn.primary{background:#17365d;color:#fff;border-color:#17365d}
+      .pr-tab[aria-selected="true"],.pr-btn.primary{background:#168447;color:#fff;border-color:#168447}
       .pr-card{background:#fff;border:1px solid #dbe2ea;border-radius:12px;padding:18px;box-shadow:0 1px 3px #0000000a}
       .pr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}
       .pr-grid label{display:grid;gap:6px;font-weight:600;font-size:14px}
