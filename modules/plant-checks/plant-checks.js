@@ -12,7 +12,8 @@ export function mountPlantChecks(target, options = {}) {
   if (!root) throw new Error("Plant Checks mount target not found");
   const data = structuredClone(options.initialData || {});
   data.details ||= {};
-  data.details.operator ||= options.operatorName || "";
+  const operatorName = String(options.operatorName || options.profile?.full_name || options.profile?.email || data.details.operator || "").trim();
+  if (operatorName) data.details.operator = operatorName;
   data.checks ||= {};
   data.comments ||= {};
   data.photos ||= {};
@@ -50,12 +51,12 @@ export function mountPlantChecks(target, options = {}) {
             ${field("Asset / Fleet No.","fleetNumber",data.details.fleetNumber)}
             ${field("Registration / Serial No.","serial",data.details.serial)}
             ${field("Engine hours / Odometer","hours",data.details.hours)}
-            <label>Operator<input name="operator" type="text" value="${esc(data.details.operator)}" readonly></label>
+            ${field("Operator","operator",data.details.operator,"text",true)}
           </div>
         </section>
         <section class="pc-card">
           <h2>Universal pre-use inspection</h2>
-          <p class="pc-help">Every item must be marked OK, Defect or N/A. Add comments and photos when a defect is recorded.</p>
+          <p class="pc-help">Every item must be marked OK or Defect. A comment is required for each defect; photos are optional.</p>
           <div class="pc-check-list" id="pc-universal"></div>
         </section>
         <section class="pc-card">
@@ -75,7 +76,7 @@ export function mountPlantChecks(target, options = {}) {
             <label>Plant status<select name="status" required><option value="">Select plant status...</option>
               ${statusOptions.map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
             </select></label>
-            <label>Operator name<input name="signoffOperator" type="text" value="${esc(data.details.operator)}" readonly></label>
+            ${field("Operator name","signoffOperator",data.details.operator,"text",true)}
             ${field("Supervisor / authorised person","signoffSupervisor",data.details.signoffSupervisor)}
             ${field("Supervisor date / time","supervisorDateTime",data.details.supervisorDateTime,"datetime-local")}
             ${field("Repair released by","releasedBy",data.repair?.releasedBy)}
@@ -97,20 +98,24 @@ export function mountPlantChecks(target, options = {}) {
   const specificHost = root.querySelector("#pc-specific");
   const defectsHost = root.querySelector("#pc-defects");
 
-  function field(label,name,value="",type="text") {
-    return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}"></label>`;
+  function field(label,name,value="",type="text",readOnly=false) {
+    return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${readOnly?"readonly": ""}></label>`;
   }
   function renderCheck(key, text, value="", comment="") {
     const photos = data.photos[key] || [];
     return `<article class="pc-check" data-check="${esc(key)}">
       <div class="pc-check-title"><span>${key==="specific"?"P":Number(key.slice(1))+1}</span><strong>${esc(text)}</strong></div>
       <div class="pc-choice-row">
-        ${["OK","Defect","N/A"].map(v=>`<label class="pc-choice ${value===v?"is-"+(v==="N/A"?"na":v.toLowerCase()):""}">
+        ${["OK","Defect"].map(v=>`<label class="pc-choice ${value===v?"is-"+(v==="N/A"?"na":v.toLowerCase()):""}">
           <input type="radio" name="result-${esc(key)}" value="${v}" ${value===v?"checked":""} required><span>${v}</span></label>`).join("")}
       </div>
       <div class="pc-defect-extra" ${value==="Defect"?"":"hidden"}>
-        <label>Comments / defect reference<textarea data-comment="${esc(key)}">${esc(comment)}</textarea></label>
-        <label class="pc-file-label">Add defect photos<input type="file" accept="image/*" capture="environment" multiple data-photos="${esc(key)}"></label>
+        <label>Comments / defect reference<textarea data-comment="${esc(key)}" ${value==="Defect"?"required":""}>${esc(comment)}</textarea></label>
+        <div class="pc-photo-actions">
+          <label class="pc-file-label pc-photo-button">Take photo<input type="file" accept="image/*" capture="environment" multiple data-photos="${esc(key)}"></label>
+          <label class="pc-file-label pc-photo-button">Choose from gallery / upload<input type="file" accept="image/*" multiple data-photos="${esc(key)}"></label>
+        </div>
+        <small class="pc-photo-required">Photos are optional. You can take a photo or choose one from your gallery.</small>
         <div class="pc-photo-list">${photos.map((src,i)=>`<img src="${src}" alt="Defect photo ${i+1}">`).join("")}</div>
       </div>
     </article>`;
@@ -132,10 +137,11 @@ export function mountPlantChecks(target, options = {}) {
         data.checks[key]=input.value;
         const extra=article.querySelector(".pc-defect-extra");
         extra.hidden=input.value!=="Defect";
+        const commentField=article.querySelector("textarea[data-comment]");
+        if(commentField) commentField.required=input.value==="Defect";
         article.querySelectorAll(".pc-choice").forEach(label=>{
           label.classList.toggle("is-ok",label.querySelector("input").value==="OK" && label.querySelector("input").checked);
           label.classList.toggle("is-defect",label.querySelector("input").value==="Defect" && label.querySelector("input").checked);
-          label.classList.toggle("is-na",label.querySelector("input").value==="N/A" && label.querySelector("input").checked);
         });
         if(input.value!=="Defect"){data.comments[key]="";data.photos[key]=[];article.querySelector("textarea")?.replaceChildren();}
         syncAutoDefects(); renderDefects();
@@ -215,6 +221,15 @@ export function mountPlantChecks(target, options = {}) {
     const missing=UNIVERSAL_CHECKS.findIndex((_,i)=>!data.checks["u"+i]);
     if(missing!==-1){root.querySelector(".pc-validation").textContent=`Please complete universal check ${missing+1}.`;root.querySelector(`[data-check="u${missing}"]`)?.scrollIntoView({behavior:"smooth",block:"center"});return;}
     if(!data.checks.specific){root.querySelector(".pc-validation").textContent="Please complete the plant-specific check.";return;}
+    const checkItems = [...UNIVERSAL_CHECKS.map((text,i)=>({key:"u"+i,label:`check ${i+1}`})),{key:"specific",label:"plant-specific check"}];
+    const incompleteDefect = checkItems.find(item => data.checks[item.key] === "Defect" && !String(data.comments[item.key] || "").trim());
+    if(incompleteDefect){
+      const article=root.querySelector(`[data-check="${incompleteDefect.key}"]`);
+      root.querySelector(".pc-validation").textContent=`${incompleteDefect.label}: add a defect comment before continuing.`;
+      article?.scrollIntoView({behavior:"smooth",block:"center"});
+      article?.querySelector("textarea")?.focus();
+      return;
+    }
     if(!data.details.operator?.trim() || !data.status){root.querySelector(".pc-validation").textContent="Operator name and plant status are required.";return;}
     root.querySelector(".pc-validation").textContent="";
     options.onSave?.(structuredClone(data));
