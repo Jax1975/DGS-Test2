@@ -73,7 +73,7 @@ export function mountPlantChecks(target, options = {}) {
         <section class="pc-card">
           <h2>Inspection outcome and sign-off</h2>
           <div class="pc-grid">
-            <label>Plant status<select name="status" required><option value="">Select plant status...</option>
+            <label>Plant status<select name="status" required class="${data.status ? "" : "pc-required-missing"}"><option value="">Select plant status...</option>
               ${statusOptions.map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
             </select></label>
             ${field("Operator name","signoffOperator",data.details.operator,"text",true)}
@@ -103,14 +103,14 @@ export function mountPlantChecks(target, options = {}) {
   }
   function renderCheck(key, text, value="", comment="") {
     const photos = data.photos[key] || [];
-    return `<article class="pc-check" data-check="${esc(key)}">
+    return `<article class="pc-check ${value ? "" : "pc-required-missing"}" data-check="${esc(key)}">
       <div class="pc-check-title"><span>${key==="specific"?"P":Number(key.slice(1))+1}</span><strong>${esc(text)}</strong></div>
       <div class="pc-choice-row">
         ${["OK","Defect"].map(v=>`<label class="pc-choice ${value===v?"is-"+(v==="N/A"?"na":v.toLowerCase()):""}">
           <input type="radio" name="result-${esc(key)}" value="${v}" ${value===v?"checked":""} required><span>${v}</span></label>`).join("")}
       </div>
       <div class="pc-defect-extra" ${value==="Defect"?"":"hidden"}>
-        <label>Comments / defect reference<textarea data-comment="${esc(key)}" ${value==="Defect"?"required":""}>${esc(comment)}</textarea></label>
+        <label>Comments / defect reference<textarea data-comment="${esc(key)}" class="${value==="Defect" && !String(comment||"").trim() ? "pc-required-missing" : ""}" ${value==="Defect"?"required":""}>${esc(comment)}</textarea></label>
         <div class="pc-photo-actions">
           <label class="pc-file-label pc-photo-button">Take photo<input type="file" accept="image/*" capture="environment" multiple data-photos="${esc(key)}"></label>
           <label class="pc-file-label pc-photo-button">Choose from gallery / upload<input type="file" accept="image/*" multiple data-photos="${esc(key)}"></label>
@@ -135,10 +135,14 @@ export function mountPlantChecks(target, options = {}) {
       input.addEventListener("change",()=>{
         const article=input.closest(".pc-check"), key=article.dataset.check;
         data.checks[key]=input.value;
+        article.classList.remove("pc-required-missing");
         const extra=article.querySelector(".pc-defect-extra");
         extra.hidden=input.value!=="Defect";
         const commentField=article.querySelector("textarea[data-comment]");
-        if(commentField) commentField.required=input.value==="Defect";
+        if(commentField) {
+          commentField.required=input.value==="Defect";
+          commentField.classList.toggle("pc-required-missing", input.value==="Defect" && !String(commentField.value||"").trim());
+        }
         article.querySelectorAll(".pc-choice").forEach(label=>{
           label.classList.toggle("is-ok",label.querySelector("input").value==="OK" && label.querySelector("input").checked);
           label.classList.toggle("is-defect",label.querySelector("input").value==="Defect" && label.querySelector("input").checked);
@@ -147,7 +151,7 @@ export function mountPlantChecks(target, options = {}) {
         syncAutoDefects(); renderDefects();
       });
     });
-    root.querySelectorAll("[data-comment]").forEach(el=>el.addEventListener("input",()=>{data.comments[el.dataset.comment]=el.value;syncAutoDefects();renderDefects()}));
+    root.querySelectorAll("[data-comment]").forEach(el=>el.addEventListener("input",()=>{data.comments[el.dataset.comment]=el.value;el.classList.toggle("pc-required-missing", !String(el.value||"").trim());syncAutoDefects();renderDefects()}));
     root.querySelectorAll("[data-photos]").forEach(el=>el.addEventListener("change",async()=>{
       const key=el.dataset.photos; data.photos[key] ||= [];
       for(const file of el.files) {
@@ -210,6 +214,7 @@ export function mountPlantChecks(target, options = {}) {
     data.repair={releasedBy:fd.get("releasedBy"),dateTime:fd.get("repairDateTime"),status:fd.get("repairStatus")};
   }
   renderChecks(); renderDefects();
+  form.elements.status.addEventListener("change",()=>form.elements.status.classList.toggle("pc-required-missing", !form.elements.status.value));
   form.elements.plantType.addEventListener("change",renderSpecific);
   root.querySelector("#pc-add-defect").addEventListener("click",()=>{
     data.defects.push({reference:data.defects.length+1,observation:"",action:"",reportedTo:"",targetDate:"",closedBy:""});
@@ -218,6 +223,9 @@ export function mountPlantChecks(target, options = {}) {
   root.querySelector('[data-action="cancel"]').addEventListener("click",()=>options.onCancel?.());
   form.addEventListener("submit",event=>{
     event.preventDefault();readFields();syncAutoDefects();
+    root.querySelectorAll(".pc-check").forEach(article=>article.classList.toggle("pc-required-missing", !data.checks[article.dataset.check]));
+    root.querySelectorAll("[data-comment]").forEach(el=>el.classList.toggle("pc-required-missing", el.required && !String(el.value||"").trim()));
+    form.elements.status.classList.toggle("pc-required-missing", !form.elements.status.value);
     const missing=UNIVERSAL_CHECKS.findIndex((_,i)=>!data.checks["u"+i]);
     if(missing!==-1){root.querySelector(".pc-validation").textContent=`Please complete universal check ${missing+1}.`;root.querySelector(`[data-check="u${missing}"]`)?.scrollIntoView({behavior:"smooth",block:"center"});return;}
     if(!data.checks.specific){root.querySelector(".pc-validation").textContent="Please complete the plant-specific check.";return;}
