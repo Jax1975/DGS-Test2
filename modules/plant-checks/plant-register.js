@@ -64,7 +64,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
 
   async function loadAssets() {
     const { data, error } = await supabase.from("plants")
-      .select("id,asset_type,plant_type,make_model,serial_number,fleet_number,hirer,created_at,active")
+      .select("id,asset_type,site_id,plant_type,make_model,serial_number,fleet_number,hirer,created_at,active")
       .eq("active", registerStatus === "active").order("created_at", { ascending: false });
     if (error) throw error;
     assets = data || [];
@@ -146,9 +146,26 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
     }
   }
 
-  function renderRegister() {
+  async function moveAssetSite(asset, siteId) {
+    if (!canManageDgs || !siteId || siteId === asset.site_id) return;
+    const siteName = siteOptions.find(s => s.id === siteId)?.site_name || "selected site";
+    if (!window.confirm(`Move ${asset.plant_type} – ${asset.make_model} to ${siteName}? New inspections will use this site; historical inspections will retain their original site.`)) return;
+    try {
+      const { error } = await supabase.from("plants").update({ site_id: siteId, updated_at: new Date().toISOString() }).eq("id", asset.id);
+      if (error) throw error;
+      await loadAssets(); renderRegister();
+      window.dispatchEvent(new CustomEvent("dgs:plant-assets-updated"));
+    } catch (error) { window.alert(`Could not move plant: ${error.message}`); }
+  }
+  let siteOptions = [];
+  async function renderRegister() {
     const archived = registerStatus === "archived";
     const statusLabel = archived ? "Archived" : "Active";
+    if (canManageDgs) {
+      const { data, error } = await supabase.from("dgs_sites").select("id,site_name").eq("active", true).order("site_name");
+      if (error) throw error;
+      siteOptions = data || [];
+    }
     panel.innerHTML = `
       <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px">
         <h3 style="margin:0">${statusLabel} plant assets</h3>
@@ -157,7 +174,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
           <button type="button" class="pr-tab" data-register-status="archived" aria-selected="${archived}">Archived plant</button>
         </div>` : ""}
       </div>
-      ${assets.length ? `<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Ownership</th><th>Hirer</th><th>Plant type</th><th>Make / Model</th><th>Serial number</th><th>Fleet / Hire ref</th>${canManageDgs ? "<th>Action</th>" : ""}</tr></thead><tbody>${assets.map(a=>`<tr><td>${a.asset_type === "DGS" ? "DGS-owned" : "Hired"}</td><td>${esc(a.hirer || "—")}</td><td>${esc(a.plant_type)}</td><td>${esc(a.make_model)}</td><td>${esc(a.serial_number || "—")}</td><td>${esc(a.fleet_number || "—")}</td>${canManageDgs ? `<td><button type="button" class="pr-btn ${archived ? "primary" : ""}" data-asset-action="${archived ? "restore" : "archive"}" data-asset-id="${esc(a.id)}">${archived ? "Restore" : "Archive"}</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : `<div class="pr-empty">No ${statusLabel.toLowerCase()} plant assets found.</div>`}
+      ${assets.length ? `<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Ownership</th><th>Hirer</th><th>Plant type</th><th>Make / Model</th><th>Serial number</th><th>Fleet / Hire ref</th><th>Current site</th>${canManageDgs ? "<th>Action</th>" : ""}</tr></thead><tbody>${assets.map(a=>`<tr><td>${a.asset_type === "DGS" ? "DGS-owned" : "Hired"}</td><td>${esc(a.hirer || "—")}</td><td>${esc(a.plant_type)}</td><td>${esc(a.make_model)}</td><td>${esc(a.serial_number || "—")}</td><td>${esc(a.fleet_number || "—")}</td><td>${esc(siteOptions.find(s => s.id === a.site_id)?.site_name || "Unassigned")}</td>${canManageDgs ? `<td>${!archived ? `<select data-move-site="${esc(a.id)}"><option value="">Move to site...</option>${siteOptions.map(s=>`<option value="${esc(s.id)}" ${s.id===a.site_id?"selected":""}>${esc(s.site_name)}</option>`).join("")}</select><button type="button" class="pr-btn" data-move-save="${esc(a.id)}">Move</button>` : ""}<button type="button" class="pr-btn ${archived ? "primary" : ""}" data-asset-action="${archived ? "restore" : "archive"}" data-asset-id="${esc(a.id)}">${archived ? "Restore" : "Archive"}</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : `<div class="pr-empty">No ${statusLabel.toLowerCase()} plant assets found.</div>`}
       <p class="pr-note" style="margin:12px 0 0">${archived ? "Restoring an asset makes it available again for future PUWER inspections. Previous records remain retained." : "Archiving removes an asset from active plant selection for new inspections. Existing inspection records are retained."}</p>`;
     panel.querySelectorAll("[data-register-status]").forEach(button => button.addEventListener("click", async () => {
       registerStatus = button.dataset.registerStatus;
@@ -168,6 +185,11 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
     panel.querySelectorAll("[data-asset-action]").forEach(button => button.addEventListener("click", () => {
       const asset = assets.find(a => a.id === button.dataset.assetId);
       if (asset) setAssetArchived(asset, button.dataset.assetAction === "archive");
+    }));
+    panel.querySelectorAll("[data-move-save]").forEach(button => button.addEventListener("click", () => {
+      const asset = assets.find(a => a.id === button.dataset.moveSave);
+      const siteId = panel.querySelector(`[data-move-site="${button.dataset.moveSave}"]`)?.value;
+      if (asset) moveAssetSite(asset, siteId);
     }));
   }
   function renderPanel() {

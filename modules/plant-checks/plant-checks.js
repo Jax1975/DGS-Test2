@@ -18,7 +18,7 @@ export function mountPlantChecks(target, options = {}) {
   data.defects ||= [];
   const types = Object.keys(PLANT_SPECIFIC_CHECKS);
   const today = new Date();
-  const date = today.toISOString().slice(0,10);
+  const date = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
   const time = today.toTimeString().slice(0,5);
 
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
