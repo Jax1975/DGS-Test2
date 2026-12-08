@@ -12,13 +12,14 @@ export function mountPlantChecks(target, options = {}) {
   if (!root) throw new Error("Plant Checks mount target not found");
   const data = structuredClone(options.initialData || {});
   data.details ||= {};
+  data.details.operator ||= options.operatorName || "";
   data.checks ||= {};
   data.comments ||= {};
   data.photos ||= {};
   data.defects ||= [];
   const types = Object.keys(PLANT_SPECIFIC_CHECKS);
   const today = new Date();
-  const date = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
+  const date = today.toISOString().slice(0,10);
   const time = today.toTimeString().slice(0,5);
 
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
@@ -49,8 +50,7 @@ export function mountPlantChecks(target, options = {}) {
             ${field("Asset / Fleet No.","fleetNumber",data.details.fleetNumber)}
             ${field("Registration / Serial No.","serial",data.details.serial)}
             ${field("Engine hours / Odometer","hours",data.details.hours)}
-            ${field("Operator","operator",data.details.operator)}
-            ${field("Supervisor","supervisor",data.details.supervisor)}
+            <label>Operator<input name="operator" type="text" value="${esc(data.details.operator)}" readonly></label>
           </div>
         </section>
         <section class="pc-card">
@@ -75,7 +75,7 @@ export function mountPlantChecks(target, options = {}) {
             <label>Plant status<select name="status" required><option value="">Select plant status...</option>
               ${statusOptions.map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
             </select></label>
-            ${field("Operator name","signoffOperator",data.details.operator)}
+            <label>Operator name<input name="signoffOperator" type="text" value="${esc(data.details.operator)}" readonly></label>
             ${field("Supervisor / authorised person","signoffSupervisor",data.details.signoffSupervisor)}
             ${field("Supervisor date / time","supervisorDateTime",data.details.supervisorDateTime,"datetime-local")}
             ${field("Repair released by","releasedBy",data.repair?.releasedBy)}
@@ -199,7 +199,7 @@ export function mountPlantChecks(target, options = {}) {
   function readFields() {
     const fd=new FormData(form);
     data.date=fd.get("date");data.time=fd.get("time");
-    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),supervisor:fd.get("supervisor"),signoffSupervisor:fd.get("signoffSupervisor"),supervisorDateTime:fd.get("supervisorDateTime")};
+    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),signoffSupervisor:fd.get("signoffSupervisor"),supervisorDateTime:fd.get("supervisorDateTime")};
     data.status=fd.get("status");
     data.repair={releasedBy:fd.get("releasedBy"),dateTime:fd.get("repairDateTime"),status:fd.get("repairStatus")};
   }
