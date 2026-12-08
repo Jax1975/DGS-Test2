@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 import { mountPlantChecks } from "./modules/plant-checks/plant-checks.js";
+import { mountPlantRegister } from "./modules/plant-checks/plant-register.js";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
@@ -18,9 +19,8 @@ const app = document.querySelector("#app");
 let session = null, profile = null, currentSection = "dashboard", plantForm = null;
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const isAdmin = () => ["Super Admin","Admin"].includes(profile?.role);
+const canManagePlant = () => ["Super Admin","Admin","Plant"].includes(profile?.role);
 const isSuper = () => profile?.role === "Super Admin";
-// PUWER management access is deliberately separate from general DGS administration.
-const canManagePlantChecks = () => ["Super Admin", "Admin", "Plant"].includes(profile?.role);
 const notify = (msg) => window.alert(msg);
 const log = async (action, targetId = null, details = {}) => {
   // Audit rows are written server-side for privileged changes; this client event is informational only.
@@ -43,11 +43,8 @@ async function getPermissions() {
   for (const row of roleRows || []) result[row.app_key] = row.allowed;
   for (const row of userRows || []) result[row.app_key] = row.allowed;
   if (isAdmin()) result.user_management = true;
-  // Every active DGS role may complete an inspection. Only the three named
-  // roles may open the separate Plant Management area. These rules override
-  // individual app-section toggles for this module only.
-  result.plant_checks = true;
-  result.plant_management = canManagePlantChecks();
+  // Plant Management is a separate privileged workspace; hired-plant entry remains available through PUWER Plant Checks.
+  result.plant_management = canManagePlant();
   return result;
 }
 async function edge(action, payload = {}) {
@@ -121,12 +118,12 @@ function shell(content, title = "Dashboard") {
 }
 let permissions = {};
 async function navigate(section) {
-  if (section === "plant_management" && !canManagePlantChecks()) return notify("Only Super Admin, Admin and Plant can access Plant Management.");
   if (section !== "dashboard" && section !== "user_management" && !permissions[section]) return notify("You do not have permission to access this application.");
   currentSection = section;
   if (section === "dashboard") return dashboard();
   if (section === "user_management") return userManagement();
   if (section === "plant_checks") return openPlantChecks();
+  if (section === "plant_management") return openPlantManagement();
   if (section === "handbook") return handbookModule();
   if (section === "toolbox_talks") return toolboxTalksModule();
   const label = APP_LIST.find(x => x[0] === section)?.[1] || section;
@@ -745,15 +742,28 @@ function canvasHasInk(canvas){const d=canvas.getContext("2d").getImageData(0,0,c
 function signatureBlob(canvas){return new Promise(resolve=>canvas.toBlob(resolve,"image/png"));}
 
 function openPlantChecks() {
-  // Inspection entry is available to every active role; this screen contains
-  // the inspection form only. Management/report access is a separate section.
   currentSection = "plant_checks";
-  shell('<section class="card"><button id="back-dashboard" class="btn secondary">← Dashboard</button><div id="plant-host"></div></section>', "PUWER Plant Checks");
+  shell('<section class="card"><div class="section-heading" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="back-dashboard" class="btn secondary">← Dashboard</button><button id="open-plant-register" class="btn secondary">Add / View Plant</button></div><div id="plant-host"></div></section>', "PUWER Plant Checks");
   document.querySelector("#back-dashboard").onclick = () => { plantForm?.destroy?.(); dashboard(); };
+  document.querySelector("#open-plant-register").onclick = () => openPlantRegister("plant_checks");
   plantForm = mountPlantChecks("#plant-host", { onSave: async data => {
     try { const {error}=await supabase.from("dgs_inspections").insert({user_id:profile.id,inspection_data:data,created_at:new Date().toISOString()}); if(error)throw error; notify("Plant check saved to the DGS database."); dashboard(); }
     catch(e){notify(`Could not save inspection: ${e.message}`);}
   }, onCancel: dashboard });
+}
+function openPlantManagement() {
+  if (!canManagePlant()) return notify("Only Super Admin, Admin and Plant can access Plant Management.");
+  openPlantRegister("plant_management");
+}
+function openPlantRegister(returnTo = "plant_checks") {
+  currentSection = returnTo === "plant_management" ? "plant_management" : "plant_checks";
+  const title = "Plant Management";
+  shell('<section class="card"><div id="plant-register-host"></div></section>', title);
+  plantForm?.destroy?.();
+  plantForm = mountPlantRegister("#plant-register-host", {
+    supabase, profile, canManageDgs: canManagePlant(),
+    onBack: () => returnTo === "plant_management" ? dashboard() : openPlantChecks()
+  });
 }
 async function start() {
   const {data:{session:current}} = await supabase.auth.getSession(); session=current;
