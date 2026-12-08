@@ -14,7 +14,7 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
   root.querySelector("[data-back]").onclick = () => { formMount?.destroy?.(); onBack?.(); };
   const tabList = () => canManage
     ? [["dashboard","Dashboard"], ...(activeTab === "create" ? [] : [["create","Create inspection"]]), ["history","Inspection history"], ["report","Create report"]]
-    : [];
+    : [["dashboard","Dashboard"], ...(activeTab === "create" ? [] : [["create","Create inspection"]])];
   function drawTabs(){tabs.innerHTML=tabList().map(([k,l])=>`<button type="button" data-tab="${k}" aria-selected="${activeTab===k}">${l}</button>`).join("");tabs.querySelectorAll("button").forEach(b=>b.onclick=()=>{activeTab=b.dataset.tab;render();});}
   async function loadBase(){
     const [{data:s,error:se},{data:p,error:pe}] = await Promise.all([
