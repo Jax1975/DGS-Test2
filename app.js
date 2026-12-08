@@ -65,7 +65,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 const ROLES = ["Super Admin","Admin","Commercial","Estimating","Plant","Manager","Supervisor","Engineer","Operator","office","Design Team","Client","Health & Safety"];
 const APP_LIST = [
-  ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Management"],["site_register","Site Register"],
+  ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Register"],["site_register","Site Register"],
   ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Site Inspections"],
   ["health_safety","Health & Safety"],["risk_assessments","Risk Assessments"],["permit_to_dig","Permit to Dig"],
   ["commercial","Commercial"],["estimating","Estimating"],["design","Design"],
@@ -823,7 +823,7 @@ function openPlantManagement() {
 }
 function openPlantRegister(returnTo = "plant_checks") {
   currentSection = returnTo === "plant_management" ? "plant_management" : "plant_checks";
-  const title = "Plant Management";
+  const title = "Plant Register";
   shell('<section class="card"><div id="plant-register-host"></div></section>', title);
   plantForm?.destroy?.();
   plantForm = mountPlantRegister("#plant-register-host", {

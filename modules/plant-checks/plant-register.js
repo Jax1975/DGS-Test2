@@ -18,6 +18,8 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
   let assets = [];
   let previousHirers = [];
   let saving = false;
+  let registerStatus = "active";
+  let changingAssetId = null;
 
   root.innerHTML = `
     <style>
@@ -62,8 +64,8 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
 
   async function loadAssets() {
     const { data, error } = await supabase.from("plants")
-      .select("id,asset_type,plant_type,make_model,serial_number,fleet_number,hirer,created_at")
-      .eq("active", true).order("created_at", { ascending: false });
+      .select("id,asset_type,plant_type,make_model,serial_number,fleet_number,hirer,created_at,active")
+      .eq("active", registerStatus === "active").order("created_at", { ascending: false });
     if (error) throw error;
     assets = data || [];
     previousHirers = [...new Set(assets
@@ -123,8 +125,50 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
       }
     });
   }
+  async function setAssetArchived(asset, archived) {
+    if (!canManageDgs || changingAssetId) return;
+    const action = archived ? "archive" : "restore";
+    const label = `${asset.plant_type} – ${asset.make_model}`;
+    if (!window.confirm(`Are you sure you want to ${action} ${label}? Existing inspection records will be retained.`)) return;
+    changingAssetId = asset.id;
+    try {
+      const { error } = await supabase.from("plants")
+        .update({ active: !archived, updated_at: new Date().toISOString() })
+        .eq("id", asset.id);
+      if (error) throw error;
+      await loadAssets();
+      renderRegister();
+      window.dispatchEvent(new CustomEvent("dgs:plant-assets-updated"));
+    } catch (error) {
+      window.alert(`Could not ${action} plant asset: ${error.message}`);
+    } finally {
+      changingAssetId = null;
+    }
+  }
+
   function renderRegister() {
-    panel.innerHTML = `<h3 style="margin:0 0 12px">Active plant assets</h3>${assets.length ? `<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Ownership</th><th>Hirer</th><th>Plant type</th><th>Make / Model</th><th>Serial number</th><th>Fleet / Hire ref</th></tr></thead><tbody>${assets.map(a=>`<tr><td>${a.asset_type === "DGS" ? "DGS-owned" : "Hired"}</td><td>${esc(a.hirer || "—")}</td><td>${esc(a.plant_type)}</td><td>${esc(a.make_model)}</td><td>${esc(a.serial_number || "—")}</td><td>${esc(a.fleet_number || "—")}</td></tr>`).join("")}</tbody></table></div>` : '<div class="pr-empty">No active plant assets have been added yet.</div>'}`;
+    const archived = registerStatus === "archived";
+    const statusLabel = archived ? "Archived" : "Active";
+    panel.innerHTML = `
+      <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px">
+        <h3 style="margin:0">${statusLabel} plant assets</h3>
+        ${canManageDgs ? `<div class="pr-tabs" role="tablist" aria-label="Plant asset status">
+          <button type="button" class="pr-tab" data-register-status="active" aria-selected="${!archived}">Active plant</button>
+          <button type="button" class="pr-tab" data-register-status="archived" aria-selected="${archived}">Archived plant</button>
+        </div>` : ""}
+      </div>
+      ${assets.length ? `<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Ownership</th><th>Hirer</th><th>Plant type</th><th>Make / Model</th><th>Serial number</th><th>Fleet / Hire ref</th>${canManageDgs ? "<th>Action</th>" : ""}</tr></thead><tbody>${assets.map(a=>`<tr><td>${a.asset_type === "DGS" ? "DGS-owned" : "Hired"}</td><td>${esc(a.hirer || "—")}</td><td>${esc(a.plant_type)}</td><td>${esc(a.make_model)}</td><td>${esc(a.serial_number || "—")}</td><td>${esc(a.fleet_number || "—")}</td>${canManageDgs ? `<td><button type="button" class="pr-btn ${archived ? "primary" : ""}" data-asset-action="${archived ? "restore" : "archive"}" data-asset-id="${esc(a.id)}">${archived ? "Restore" : "Archive"}</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : `<div class="pr-empty">No ${statusLabel.toLowerCase()} plant assets found.</div>`}
+      <p class="pr-note" style="margin:12px 0 0">${archived ? "Restoring an asset makes it available again for future PUWER inspections. Previous records remain retained." : "Archiving removes an asset from active plant selection for new inspections. Existing inspection records are retained."}</p>`;
+    panel.querySelectorAll("[data-register-status]").forEach(button => button.addEventListener("click", async () => {
+      registerStatus = button.dataset.registerStatus;
+      panel.textContent = "Loading plant assets...";
+      try { await loadAssets(); renderRegister(); }
+      catch (error) { panel.innerHTML = `<p class="pr-status" role="alert">Could not load plant assets: ${esc(error.message)}</p>`; }
+    }));
+    panel.querySelectorAll("[data-asset-action]").forEach(button => button.addEventListener("click", () => {
+      const asset = assets.find(a => a.id === button.dataset.assetId);
+      if (asset) setAssetArchived(asset, button.dataset.assetAction === "archive");
+    }));
   }
   function renderPanel() {
     if (activeTab === "register") return renderRegister();
