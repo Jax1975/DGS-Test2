@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
-import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js";
+import { mountPlantChecks } from "./modules/plant-checks/plant-checks.js";
 import { mountPlantRegister } from "./modules/plant-checks/plant-register.js";
 import { mountSiteRegister } from "./modules/site-register.js";
 
@@ -809,10 +809,13 @@ function openSiteRegister() {
 
 function openPlantChecks() {
   currentSection = "plant_checks";
-  shell(`<section class="card"><div class="section-heading" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${canManagePlant() ? '<button id="open-plant-register" class="btn secondary">Add / View Plant Register</button>' : ""}</div><div id="plant-host"></div></section>`, "PUWER Plant Checks");
-  document.querySelector("#open-plant-register")?.addEventListener("click", () => openPlantRegister("plant_checks"));
-  plantForm?.destroy?.();
-  plantForm = mountPuwerDashboard("#plant-host", { supabase, profile, canManage: canManagePlant(), onBack: dashboard });
+  shell('<section class="card"><div class="section-heading" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="back-dashboard" class="btn secondary">← Dashboard</button><button id="open-plant-register" class="btn secondary">Add / View Plant</button></div><div id="plant-host"></div></section>', "PUWER Plant Checks");
+  document.querySelector("#back-dashboard").onclick = () => { plantForm?.destroy?.(); dashboard(); };
+  document.querySelector("#open-plant-register").onclick = () => openPlantRegister("plant_checks");
+  plantForm = mountPlantChecks("#plant-host", { operatorName: profile.full_name || profile.email, onSave: async data => {
+    try { const {error}=await supabase.from("dgs_inspections").insert({user_id:profile.id,inspection_data:data,created_at:new Date().toISOString()}); if(error)throw error; notify("Plant check saved to the DGS database."); dashboard(); }
+    catch(e){notify(`Could not save inspection: ${e.message}`);}
+  }, onCancel: dashboard });
 }
 function openPlantManagement() {
   if (!canManagePlant()) return notify("Only Super Admin, Admin and Plant can access Plant Management.");
