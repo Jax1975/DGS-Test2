@@ -16,6 +16,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
     "Tractor and spreader", "Vacuum tank", "Wirtgen / milling machine"
   ].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
   let assets = [];
+  let previousHirers = [];
   let saving = false;
 
   root.innerHTML = `
@@ -24,7 +25,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
       .pr-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
       .pr-tabs{display:flex;gap:8px;flex-wrap:wrap}
       .pr-tab,.pr-btn{border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;background:#fff;color:#172033;font:inherit;cursor:pointer}
-      .pr-tab[aria-selected="true"],.pr-btn.primary{background:#17365d;color:#fff;border-color:#17365d}
+      .pr-tab[aria-selected="true"],.pr-btn.primary{background:#168447;color:#fff;border-color:#168447}
       .pr-card{background:#fff;border:1px solid #dbe2ea;border-radius:12px;padding:18px;box-shadow:0 1px 3px #0000000a}
       .pr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}
       .pr-grid label{display:grid;gap:6px;font-weight:600;font-size:14px}
@@ -61,10 +62,15 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
 
   async function loadAssets() {
     const { data, error } = await supabase.from("plants")
-      .select("id,asset_type,plant_type,make_model,serial_number,fleet_number,created_at")
+      .select("id,asset_type,plant_type,make_model,serial_number,fleet_number,hirer,created_at")
       .eq("active", true).order("created_at", { ascending: false });
     if (error) throw error;
     assets = data || [];
+    previousHirers = [...new Set(assets
+      .filter(a => a.asset_type === "Hired" && a.hirer)
+      .map(a => String(a.hirer).trim())
+      .filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
   }
   function renderForm(type) {
     const isDgs = type === "DGS";
@@ -74,6 +80,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
       <form id="pr-form">
         <div class="pr-grid">
           <label>Plant type<select name="plant_type" required><option value="">Select plant type...</option>${plantTypes.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join("")}</select></label>
+          ${isDgs ? "" : `<label>Hirer<input name="hirer" list="pr-hirer-options" maxlength="160" required placeholder="Search or enter hire company" autocomplete="organization"><datalist id="pr-hirer-options">${previousHirers.map(h=>`<option value="${esc(h)}"></option>`).join("")}</datalist></label>`}
           <label>Make / Model<input name="make_model" maxlength="160" required placeholder="Enter make and model"></label>
           <label>Serial number<input name="serial_number" maxlength="120" placeholder="Enter serial number"></label>
           <label>${isDgs ? "Fleet number" : "Fleet number / Hire reference"}<input name="fleet_number" maxlength="120" placeholder="Enter fleet number or hire reference"></label>
@@ -97,6 +104,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
         asset_type: type,
         plant_type: plantType,
         make_model: makeModel,
+        hirer: type === "Hired" ? (String(fd.get("hirer") || "").trim() || null) : null,
         serial_number: String(fd.get("serial_number") || "").trim() || null,
         fleet_number: String(fd.get("fleet_number") || "").trim() || null,
         created_by: profile.id
@@ -116,7 +124,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
     });
   }
   function renderRegister() {
-    panel.innerHTML = `<h3 style="margin:0 0 12px">Active plant assets</h3>${assets.length ? `<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Ownership</th><th>Plant type</th><th>Make / Model</th><th>Serial number</th><th>Fleet / Hire ref</th></tr></thead><tbody>${assets.map(a=>`<tr><td>${a.asset_type === "DGS" ? "DGS-owned" : "Hired"}</td><td>${esc(a.plant_type)}</td><td>${esc(a.make_model)}</td><td>${esc(a.serial_number || "—")}</td><td>${esc(a.fleet_number || "—")}</td></tr>`).join("")}</tbody></table></div>` : '<div class="pr-empty">No active plant assets have been added yet.</div>'}`;
+    panel.innerHTML = `<h3 style="margin:0 0 12px">Active plant assets</h3>${assets.length ? `<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Ownership</th><th>Hirer</th><th>Plant type</th><th>Make / Model</th><th>Serial number</th><th>Fleet / Hire ref</th></tr></thead><tbody>${assets.map(a=>`<tr><td>${a.asset_type === "DGS" ? "DGS-owned" : "Hired"}</td><td>${esc(a.hirer || "—")}</td><td>${esc(a.plant_type)}</td><td>${esc(a.make_model)}</td><td>${esc(a.serial_number || "—")}</td><td>${esc(a.fleet_number || "—")}</td></tr>`).join("")}</tbody></table></div>` : '<div class="pr-empty">No active plant assets have been added yet.</div>'}`;
   }
   function renderPanel() {
     if (activeTab === "register") return renderRegister();
