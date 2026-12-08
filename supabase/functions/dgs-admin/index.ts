@@ -27,9 +27,76 @@ Deno.serve(async req => {
     const body = await req.json();
     const action = body.action;
     const targetId = body.user_id;
-    const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "cancel_toolbox_session", "signoff_toolbox_session"];
-    if (!toolboxUserActions.includes(action) && !["Super Admin", "Admin"].includes(actor.role)) {
+    const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "get_toolbox_session_attendees", "cancel_toolbox_session", "signoff_toolbox_session", "search_toolbox_users", "get_toolbox_pdf_assets", "create_one_off_toolbox_session", "acknowledge_handbook"];
+    const toolboxAdminActions = ["list_tbt_sites", "create_tbt_site", "create_toolbox_talk", "update_toolbox_talk", "archive_toolbox_talk", "assign_toolbox_talk", "remove_toolbox_assignment"];
+    const isToolboxAdmin = ["Super Admin", "Admin", "Health & Safety"].includes(actor.role);
+    if (!toolboxUserActions.includes(action) && !toolboxAdminActions.includes(action) && !isToolboxAdmin) {
       return json({ error: "Administrator access required" }, 403);
+    }
+
+    // Create short-lived signed URLs for the original TBT and its signature images.
+    // The service-role client reads the private bucket so browser Storage RLS does
+    // not incorrectly mask existing signature objects as "Object not found".
+    if (action === "get_toolbox_pdf_assets") {
+      const sessionId = String(body.session_id || "");
+      if (!sessionId) return json({ error: "A completed attendance session is required" }, 400);
+      const { data: record, error: recordError } = await admin.from("dgs_toolbox_tbt_sessions")
+        .select("id,batch_id,toolbox_talk_id,supervisor_id,deliverer_id,submitted_at,deliverer_signature_path")
+        .eq("id", sessionId).single();
+      if (recordError) throw recordError;
+      if (!record.submitted_at) return json({ error: "This Toolbox Talk has not been signed off yet" }, 409);
+
+      let authorised = isToolboxAdmin || record.supervisor_id === caller.id || record.deliverer_id === caller.id;
+      if (!authorised && record.batch_id) {
+        const { data: assigned, error: assignedError } = await admin.from("dgs_toolbox_tbt_tasks")
+          .select("id").eq("batch_id", record.batch_id).eq("user_id", caller.id).maybeSingle();
+        if (assignedError) throw assignedError;
+        authorised = !!assigned;
+      }
+      if (!authorised) return json({ error: "You are not authorised to download this completed Toolbox Talk" }, 403);
+
+      const [{ data: talk, error: talkError }, { data: attendees, error: attendeesError }] = await Promise.all([
+        admin.from("dgs_toolbox_talks").select("storage_path,status,reference").eq("id", record.toolbox_talk_id).single(),
+        admin.from("dgs_toolbox_tbt_attendees").select("signature_path").eq("session_id", sessionId).order("row_number")
+      ]);
+      if (talkError) throw talkError;
+      if (attendeesError) throw attendeesError;
+      const isOneOff = String(talk?.reference || "").startsWith("ONE-OFF-");
+      if (!isOneOff && !talk?.storage_path) return json({ error: "The original Toolbox Talk PDF could not be located" }, 404);
+      let originalUrl: string | null = null;
+      if (!isOneOff) {
+        const { data: original, error: originalError } = await admin.storage.from("dgs-toolbox-talks").createSignedUrl(talk.storage_path, 180);
+        if (originalError) throw originalError;
+        originalUrl = original.signedUrl;
+      }
+      const attendeeSignatures = [];
+      for (const attendee of attendees || []) {
+        if (!attendee.signature_path) continue;
+        const { data, error } = await admin.storage.from("dgs-toolbox-signatures").createSignedUrl(attendee.signature_path, 180);
+        if (error) throw error;
+        attendeeSignatures.push({ path: attendee.signature_path, url: data.signedUrl });
+      }
+      let delivererSignatureUrl: string | null = null;
+      if (record.deliverer_signature_path) {
+        const { data, error } = await admin.storage.from("dgs-toolbox-signatures").createSignedUrl(record.deliverer_signature_path, 180);
+        if (error) throw error;
+        delivererSignatureUrl = data.signedUrl;
+      }
+      return json({ success: true, original_url: originalUrl, is_one_off: isOneOff, attendee_signatures: attendeeSignatures, deliverer_signature_url: delivererSignatureUrl });
+    }
+
+    if (action === "search_toolbox_users") {
+      if (!isToolboxAdmin && !["Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "Toolbox Talk access required" }, 403);
+      const term = String(body.query || "").trim().replace(/[,%()]/g, " ");
+      if (term.length < 2) return json({ success: true, users: [] });
+      const pattern = `%${term}%`;
+      const { data, error } = await admin.from("dgs_profiles")
+        .select("id,full_name,email,company,role")
+        .eq("status", "active").is("deleted_at", null)
+        .or(`full_name.ilike.${pattern},email.ilike.${pattern},company.ilike.${pattern}`)
+        .order("full_name", { ascending: true }).limit(25);
+      if (error) throw error;
+      return json({ success: true, users: data || [] });
     }
 
     // Return deleted accounts with their original details from the audit log.
@@ -79,9 +146,31 @@ Deno.serve(async req => {
       return json({ success: true, users });
     }
 
+    // Permanent TBT site register: independent of assignment/session history.
+    if (action === "list_tbt_sites") {
+      if (!isToolboxAdmin) return json({ error: "Toolbox Talk administrator access required" }, 403);
+      const { data, error } = await admin.from("dgs_sites").select("id,site_name").eq("active", true).order("site_name");
+      if (error) throw error;
+      return json({ success: true, sites: data || [] });
+    }
+    if (action === "create_tbt_site") {
+      if (!["Super Admin", "Admin"].includes(actor.role)) return json({ error: "Only Super Admin and Admin can add sites" }, 403);
+      const siteName = String(body.site_name || "").trim();
+      if (!siteName || siteName.length > 160) return json({ error: "Enter a site name of up to 160 characters" }, 400);
+      const { data: existing, error: findError } = await admin.from("dgs_sites").select("id,site_name,active").ilike("site_name", siteName).limit(1).maybeSingle();
+      if (findError) throw findError;
+      if (existing) {
+        if (!existing.active) { const { error: restoreError } = await admin.from("dgs_sites").update({ active: true }).eq("id", existing.id); if (restoreError) throw restoreError; }
+        return json({ success: true, site: { id: existing.id, site_name: existing.site_name } });
+      }
+      const { data, error } = await admin.from("dgs_sites").insert({ site_name: siteName, active: true, created_by: caller.id }).select("id,site_name").single();
+      if (error) throw error;
+      return json({ success: true, site: data });
+    }
+
     // Toolbox Talks: administrators manage the library and assignments.
     if (action === "create_toolbox_talk" || action === "update_toolbox_talk" || action === "archive_toolbox_talk") {
-      if (!['Super Admin', 'Admin'].includes(actor.role)) return json({ error: "Administrator access required" }, 403);
+      if (!isToolboxAdmin) return json({ error: "Toolbox Talk administrator access required" }, 403);
 
       if (action === "archive_toolbox_talk") {
         const talkId = String(body.toolbox_talk_id || "");
@@ -102,6 +191,10 @@ Deno.serve(async req => {
       }
       const record = { reference, title, revision, storage_path, revision_date, review_date, status: "active", uploaded_by: caller.id, updated_at: new Date().toISOString() };
       if (action === "create_toolbox_talk") {
+        const { data: duplicate, error: duplicateError } = await admin.from("dgs_toolbox_talks")
+          .select("id,reference,revision").ilike("reference", reference).ilike("revision", revision).limit(1).maybeSingle();
+        if (duplicateError) throw duplicateError;
+        if (duplicate) return json({ error: `Toolbox Talk ${reference} revision ${revision} already exists. Use the existing library entry or upload a different revision.` }, 409);
         const { data, error } = await admin.from("dgs_toolbox_talks").insert(record).select("id").single();
         if (error) throw error;
         return json({ success: true, toolbox_talk_id: data.id });
@@ -114,54 +207,174 @@ Deno.serve(async req => {
     }
 
     if (action === "assign_toolbox_talk") {
-      if (!['Super Admin', 'Admin'].includes(actor.role)) return json({ error: "Administrator access required" }, 403);
+      if (!isToolboxAdmin) return json({ error: "Toolbox Talk administrator access required" }, 403);
       const talkId = String(body.toolbox_talk_id || "");
-      const delivererId = String(body.deliverer_id || "");
-      const siteName = String(body.site_name || "").trim();
+      const siteNames = Array.isArray(body.site_names)
+        ? [...new Set(body.site_names.map((v: any) => String(v).trim()).filter(Boolean))]
+        : [];
       const roles = Array.isArray(body.roles) ? [...new Set(body.roles.map((v: any) => String(v)))] : [];
       const requestedIds = Array.isArray(body.user_ids) ? [...new Set(body.user_ids.map((v: any) => String(v)))] : [];
       const dueDate = body.due_date ? String(body.due_date) : null;
-      if (!talkId || !delivererId || !siteName || (!roles.length && !requestedIds.length)) return json({ error: "Select a toolbox talk, deliverer, site and at least one user or role" }, 400);
+      if (!talkId || !siteNames.length || (!roles.length && !requestedIds.length)) {
+        return json({ error: "Select a toolbox talk, at least one site and at least one user or role" }, 400);
+      }
+      if (siteNames.length > 100 || siteNames.some((s: string) => s.length > 160)) return json({ error: "Choose up to 100 valid site names" }, 400);
       if (roles.some((r: string) => !ROLES.includes(r))) return json({ error: "One or more selected roles are invalid" }, 400);
       const { data: talk, error: talkError } = await admin.from("dgs_toolbox_talks").select("id,status").eq("id", talkId).single();
       if (talkError) throw talkError;
       if (talk.status !== "active") return json({ error: "Archived toolbox talks cannot be assigned" }, 400);
-      const { data: deliverer, error: delivererError } = await admin.from("dgs_profiles").select("id,status").eq("id", delivererId).single();
-      if (delivererError || deliverer?.status !== "active") return json({ error: "The assigned deliverer must be an active user" }, 400);
-      let query = admin.from("dgs_profiles").select("id,role").eq("status", "active").is("deleted_at", null);
-      const { data: activeProfiles, error: profilesError } = await query;
+      const { data: activeProfiles, error: profilesError } = await admin.from("dgs_profiles")
+        .select("id,role").eq("status", "active").is("deleted_at", null);
       if (profilesError) throw profilesError;
       const selected = (activeProfiles || []).filter((p: any) => requestedIds.includes(p.id) || roles.includes(p.role)).map((p: any) => p.id);
       if (!selected.length) return json({ error: "No active users matched the selected users or roles" }, 400);
-      const { data: batch, error: batchError } = await admin.from("dgs_toolbox_tbt_batches").insert({
-        toolbox_talk_id: talkId, assigned_by: caller.id, deliverer_id: delivererId,
-        site_id: body.site_id || null, site_name: siteName, due_date: dueDate,
-        assigned_roles: roles, assigned_user_ids: requestedIds
-      }).select("id").single();
-      if (batchError) throw batchError;
-      const taskRows = selected.map((userId: string) => ({ batch_id: batch.id, user_id: userId, assigned_by: caller.id }));
-      const { error: tasksError } = await admin.from("dgs_toolbox_tbt_tasks").insert(taskRows);
-      if (tasksError) {
-        await admin.from("dgs_toolbox_tbt_batches").delete().eq("id", batch.id);
-        throw tasksError;
+
+      const validatedSites: any[] = [];
+      for (const siteName of siteNames) {
+        const { data: site, error: siteError } = await admin.from("dgs_sites").select("id,site_name").ilike("site_name", siteName).eq("active", true).maybeSingle();
+        if (siteError) throw siteError;
+        if (!site) return json({ error: `Site ${siteName} is not in the permanent site register. Add it to the site list and try again.` }, 400);
+        const { data: existingBatches, error: existingBatchError } = await admin.from("dgs_toolbox_tbt_batches")
+          .select("id").eq("toolbox_talk_id", talkId).ilike("site_name", site.site_name);
+        if (existingBatchError) throw existingBatchError;
+
+        // A site can have historical completed assignments for the same talk.
+        // Those records must remain available in Completed Toolbox Talks and
+        // must not block a fresh assignment. Only an assignment with outstanding
+        // tasks or an attendance session that has not been signed off is active.
+        for (const existingBatch of existingBatches || []) {
+          const [tasksResult, sessionsResult] = await Promise.all([
+            admin.from("dgs_toolbox_tbt_tasks").select("id,status").eq("batch_id", existingBatch.id),
+            admin.from("dgs_toolbox_tbt_sessions").select("id,submitted_at").eq("batch_id", existingBatch.id)
+          ]);
+          if (tasksResult.error) throw tasksResult.error;
+          if (sessionsResult.error) throw sessionsResult.error;
+          const hasOutstandingTasks = (tasksResult.data || []).some((task: any) => task.status !== "completed");
+          const hasUnsubmittedSessions = (sessionsResult.data || []).some((session: any) => !session.submitted_at);
+          if (hasOutstandingTasks || hasUnsubmittedSessions) {
+            return json({ error: `${site.site_name} already has an active assignment for this Toolbox Talk. Remove the outstanding assignment before creating it again.` }, 409);
+          }
+          // Completed history is intentionally retained. Empty orphan batches
+          // are also retained here to avoid destructive cleanup during assignment.
+        }
+        validatedSites.push(site);
       }
-      return json({ success: true, batch_id: batch.id, assigned_count: selected.length });
+      const createdBatches: string[] = [];
+      for (const site of validatedSites) {
+        const { data: batch, error: batchError } = await admin.from("dgs_toolbox_tbt_batches").insert({
+          toolbox_talk_id: talkId, assigned_by: caller.id, deliverer_id: caller.id,
+          site_id: site.id, site_name: site.site_name, due_date: dueDate,
+          assigned_roles: roles, assigned_user_ids: requestedIds
+        }).select("id").single();
+        if (batchError) throw batchError;
+        const taskRows = selected.map((userId: string) => ({ batch_id: batch.id, user_id: userId, assigned_by: caller.id }));
+        const { error: tasksError } = await admin.from("dgs_toolbox_tbt_tasks").insert(taskRows);
+        if (tasksError) {
+          await admin.from("dgs_toolbox_tbt_batches").delete().eq("id", batch.id);
+          throw tasksError;
+        }
+        createdBatches.push(batch.id);
+      }
+      return json({ success: true, batch_ids: createdBatches, site_count: createdBatches.length, assigned_count: selected.length });
+    }
+
+    if (action === "remove_toolbox_assignment") {
+      if (!isToolboxAdmin) return json({ error: "Toolbox Talk administrator access required" }, 403);
+      const batchId = String(body.batch_id || "");
+      if (!batchId) return json({ error: "Assignment is required" }, 400);
+      const { data: sessions, error: sessionsError } = await admin.from("dgs_toolbox_tbt_sessions")
+        .select("id,submitted_at,deliverer_signature_path").eq("batch_id", batchId);
+      if (sessionsError) throw sessionsError;
+      if ((sessions || []).some((s: any) => s.submitted_at)) return json({ error: "A completed attendance record exists. Completed assignments cannot be removed." }, 409);
+
+      // Remove all child rows in FK-safe order. Completed sessions remain protected.
+      const sessionIds = (sessions || []).map((s: any) => s.id);
+      let signaturePaths: string[] = (sessions || []).map((s: any) => s.deliverer_signature_path).filter(Boolean);
+      if (sessionIds.length) {
+        const { data: attendees, error: attendeesReadError } = await admin.from("dgs_toolbox_tbt_attendees")
+          .select("signature_path").in("session_id", sessionIds);
+        if (attendeesReadError) throw attendeesReadError;
+        signaturePaths = [...new Set([...signaturePaths, ...(attendees || []).map((a: any) => a.signature_path).filter(Boolean)])];
+      }
+      const { error: taskDeleteError } = await admin.from("dgs_toolbox_tbt_tasks").delete().eq("batch_id", batchId);
+      if (taskDeleteError) throw taskDeleteError;
+      if (sessionIds.length) {
+        const { error: attendeeDeleteError } = await admin.from("dgs_toolbox_tbt_attendees").delete().in("session_id", sessionIds);
+        if (attendeeDeleteError) throw attendeeDeleteError;
+        const { error: sessionDeleteError } = await admin.from("dgs_toolbox_tbt_sessions").delete().in("id", sessionIds);
+        if (sessionDeleteError) throw sessionDeleteError;
+      }
+      const { data: deletedBatch, error: batchDeleteError } = await admin.from("dgs_toolbox_tbt_batches")
+        .delete().eq("id", batchId).select("id").maybeSingle();
+      if (batchDeleteError) throw batchDeleteError;
+      if (!deletedBatch) {
+        const { data: remainingBatch, error: verifyBatchError } = await admin.from("dgs_toolbox_tbt_batches")
+          .select("id").eq("id", batchId).maybeSingle();
+        if (verifyBatchError) throw verifyBatchError;
+        if (remainingBatch) throw new Error("Tasks and attendance were removed, but the site assignment could not be deleted. Check DELETE permission on dgs_toolbox_tbt_batches for service_role.");
+      }
+      let storageWarning: string | null = null;
+      if (signaturePaths.length) {
+        const { error: storageDeleteError } = await admin.storage.from("dgs-toolbox-signatures").remove(signaturePaths);
+        if (storageDeleteError) { storageWarning = storageDeleteError.message; console.warn("TBT signature cleanup warning:", storageWarning); }
+      }
+      return json({ success: true, removed_sessions: sessionIds.length, removed_signature_files: signaturePaths.length, storage_warning: storageWarning });
+    }
+
+    // Create a standalone one-off TBT. The internal talk row is tagged one_off so it
+    // can satisfy the existing foreign keys without appearing in the TBT Library.
+    if (action === "create_one_off_toolbox_session") {
+      if (!["Super Admin", "Admin", "Health & Safety", "Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "A manager, supervisor or engineer account is required to record a one-off Toolbox Talk" }, 403);
+      const title = String(body.title || "").trim();
+      const siteName = String(body.site_name || "").trim();
+      const deliveredOn = String(body.delivered_on || new Date().toISOString().slice(0, 10));
+      if (!title || title.length > 200 || !siteName || siteName.length > 160 || !/^\d{4}-\d{2}-\d{2}$/.test(deliveredOn)) return json({ error: "A title, site name and valid delivery date are required" }, 400);
+      const { data: talk, error: talkError } = await admin.from("dgs_toolbox_talks").insert({
+        reference: `ONE-OFF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        title, revision: "One-off", storage_path: `one-off/${crypto.randomUUID()}.pdf`,
+        status: "archived", uploaded_by: caller.id, updated_at: new Date().toISOString()
+      }).select("id,reference").single();
+      if (talkError) throw talkError;
+      let batch: any = null;
+      try {
+        const { data: batchData, error: batchError } = await admin.from("dgs_toolbox_tbt_batches").insert({
+          toolbox_talk_id: talk.id, assigned_by: caller.id, deliverer_id: caller.id,
+          site_id: null, site_name: siteName, due_date: null, assigned_roles: [], assigned_user_ids: []
+        }).select("id").single();
+        if (batchError) throw batchError;
+        batch = batchData;
+        const { data: attendance, error: attendanceError } = await admin.from("dgs_toolbox_tbt_sessions").insert({
+          batch_id: batch.id, toolbox_talk_id: talk.id, site_id: null, site_name: siteName,
+          delivered_on: deliveredOn, supervisor_id: caller.id, deliverer_id: caller.id,
+          supervisor_name: String(body.supervisor_name || actor.email || "")
+        }).select("id").single();
+        if (attendanceError) throw attendanceError;
+        return json({ success: true, session_id: attendance.id, batch_id: batch.id, toolbox_talk_id: talk.id });
+      } catch (createError) {
+        if (batch?.id) await admin.from("dgs_toolbox_tbt_batches").delete().eq("id", batch.id);
+        await admin.from("dgs_toolbox_talks").delete().eq("id", talk.id);
+        throw createError;
+      }
     }
 
     // Create the session before any signature is uploaded. Storage RLS uses the
     // session UUID as the first folder in each signature object path.
     if (action === "create_toolbox_session") {
-      if (!["Super Admin", "Admin", "Manager", "Supervisor"].includes(actor.role)) return json({ error: "Supervisor access is required to record attendance" }, 403);
+      if (!["Super Admin", "Admin", "Health & Safety", "Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "A manager, supervisor or engineer account is required to record attendance" }, 403);
       const batchId = String(body.batch_id || "");
       const siteName = String(body.site_name || "").trim();
       const deliveredOn = String(body.delivered_on || new Date().toISOString().slice(0, 10));
       if (!batchId || !siteName || !/^\d{4}-\d{2}-\d{2}$/.test(deliveredOn)) return json({ error: "Assignment, site and date are required" }, 400);
-      const { data: batch, error: batchError } = await admin.from("dgs_toolbox_tbt_batches").select("id,toolbox_talk_id,deliverer_id,site_id,site_name").eq("id", batchId).single();
+      const { data: batch, error: batchError } = await admin.from("dgs_toolbox_tbt_batches").select("id,toolbox_talk_id,site_id,site_name").eq("id", batchId).single();
       if (batchError) throw batchError;
+      const { data: assignedTask, error: assignedTaskError } = await admin.from("dgs_toolbox_tbt_tasks")
+        .select("id").eq("batch_id", batch.id).eq("user_id", caller.id).eq("status", "outstanding").maybeSingle();
+      if (assignedTaskError) throw assignedTaskError;
+      if (!assignedTask && !isToolboxAdmin) return json({ error: "You are not assigned to this outstanding site task" }, 403);
       const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").insert({
         batch_id: batch.id, toolbox_talk_id: batch.toolbox_talk_id, site_id: body.site_id || batch.site_id || null,
         site_name: siteName, delivered_on: deliveredOn, supervisor_id: caller.id,
-        deliverer_id: batch.deliverer_id, supervisor_name: String(body.supervisor_name || actor.email || "")
+        deliverer_id: caller.id, supervisor_name: String(body.supervisor_name || actor.email || "")
       }).select("id").single();
       if (sessionError) throw sessionError;
       return json({ success: true, session_id: session.id });
@@ -173,9 +386,9 @@ Deno.serve(async req => {
       const sessionId = String(body.session_id || "");
       const attendees = Array.isArray(body.attendees) ? body.attendees : [];
       if (!sessionId || !attendees.length) return json({ error: "Session and at least one attendee are required" }, 400);
-      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,supervisor_id,submitted_at").eq("id", sessionId).single();
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,batch_id,toolbox_talk_id,supervisor_id,submitted_at").eq("id", sessionId).single();
       if (sessionError) throw sessionError;
-      if (session.supervisor_id !== caller.id) return json({ error: "Only the supervisor who created this attendance record can save attendees" }, 403);
+      if (session.supervisor_id !== caller.id && !isToolboxAdmin) return json({ error: "Only the person recording this attendance or a Toolbox Talk administrator can save attendees" }, 403);
       if (session.submitted_at) return json({ error: "This attendance record has already been submitted" }, 409);
       const attendeeRows = attendees.map((a: any, index: number) => ({
         session_id: session.id, row_number: index + 1, user_id: a.user_id || null,
@@ -196,17 +409,41 @@ Deno.serve(async req => {
       return json({ success: true, attendee_count: attendeeRows.length });
     }
 
+    // Retrieve the saved attendee list for the person recording the session
+    // (or an administrator) before they apply the deliverer sign-off.
+    if (action === "get_toolbox_session_attendees") {
+      const sessionId = String(body.session_id || "");
+      if (!sessionId) return json({ error: "Session is required" }, 400);
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions")
+        .select("id,supervisor_id,deliverer_id,submitted_at").eq("id", sessionId).single();
+      if (sessionError) throw sessionError;
+      if (session.supervisor_id !== caller.id && session.deliverer_id !== caller.id && !isToolboxAdmin) {
+        return json({ error: "You are not authorised to view this attendance record" }, 403);
+      }
+      const { data: attendees, error: attendeesError } = await admin.from("dgs_toolbox_tbt_attendees")
+        .select("attendee_name,company,user_id").eq("session_id", sessionId).order("row_number");
+      if (attendeesError) throw attendeesError;
+      return json({ success: true, attendees: attendees || [], submitted: !!session.submitted_at });
+    }
+
     // Remove a draft session if an upload or attendee save fails.
     if (action === "cancel_toolbox_session") {
       const sessionId = String(body.session_id || "");
       if (!sessionId) return json({ error: "Session is required" }, 400);
-      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,supervisor_id,submitted_at").eq("id", sessionId).single();
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,batch_id,toolbox_talk_id,supervisor_id,submitted_at").eq("id", sessionId).single();
       if (sessionError) throw sessionError;
-      if (session.supervisor_id !== caller.id || session.submitted_at) return json({ error: "This draft session cannot be cancelled by this account" }, 403);
+      if ((session.supervisor_id !== caller.id && !isToolboxAdmin) || session.submitted_at) return json({ error: "This draft session cannot be cancelled by this account" }, 403);
       const { error: deleteAttendeesError } = await admin.from("dgs_toolbox_tbt_attendees").delete().eq("session_id", sessionId);
       if (deleteAttendeesError) throw deleteAttendeesError;
       const { error: deleteSessionError } = await admin.from("dgs_toolbox_tbt_sessions").delete().eq("id", sessionId);
       if (deleteSessionError) throw deleteSessionError;
+      const { data: talk } = await admin.from("dgs_toolbox_talks").select("reference").eq("id", session.toolbox_talk_id).maybeSingle();
+      if (String(talk?.reference || "").startsWith("ONE-OFF-")) {
+        const { error: batchDeleteError } = await admin.from("dgs_toolbox_tbt_batches").delete().eq("id", session.batch_id);
+        if (batchDeleteError) throw batchDeleteError;
+        const { error: talkDeleteError } = await admin.from("dgs_toolbox_talks").delete().eq("id", session.toolbox_talk_id);
+        if (talkDeleteError) throw talkDeleteError;
+      }
       return json({ success: true });
     }
 
@@ -215,26 +452,38 @@ Deno.serve(async req => {
       const signaturePath = String(body.deliverer_signature_path || "").trim();
       const delivererName = String(body.deliverer_name || "").trim();
       if (!sessionId || !delivererName || !signaturePath.startsWith(`${sessionId}/`) || !/^[A-Za-z0-9._/-]+\.(png|jpg|jpeg)$/i.test(signaturePath)) return json({ error: "Session, deliverer name and signature saved in this session's folder are required" }, 400);
-      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,batch_id,deliverer_id,submitted_at").eq("id", sessionId).single();
+      const { data: session, error: sessionError } = await admin.from("dgs_toolbox_tbt_sessions").select("id,batch_id,deliverer_id,supervisor_id,submitted_at").eq("id", sessionId).single();
       if (sessionError) throw sessionError;
-      if (session.deliverer_id !== caller.id) return json({ error: "Only the assigned deliverer can sign off this toolbox talk" }, 403);
+      if (session.deliverer_id !== caller.id && session.supervisor_id !== caller.id && !isToolboxAdmin) return json({ error: "Only the person recording this attendance or an administrator can sign off" }, 403);
       if (session.submitted_at) return json({ error: "This toolbox talk has already been submitted" }, 409);
       const { data: attendees, error: attendeesError } = await admin.from("dgs_toolbox_tbt_attendees").select("user_id").eq("session_id", sessionId);
       if (attendeesError) throw attendeesError;
       if (!attendees?.length) return json({ error: "The attendance record is empty" }, 400);
-      const { error: updateError } = await admin.from("dgs_toolbox_tbt_sessions").update({
-        deliverer_name: delivererName, deliverer_signature_path: signaturePath,
-        deliverer_signed_at: new Date().toISOString(), submitted_at: new Date().toISOString()
-      }).eq("id", sessionId).is("submitted_at", null);
-      if (updateError) throw updateError;
-      const attendedUserIds = [...new Set(attendees.map((a: any) => a.user_id).filter(Boolean))];
-      if (attendedUserIds.length) {
+      // Complete every outstanding task in this assignment batch after the
+      // assigned deliverer signs off. External attendees have no user_id, so
+      // completion must not depend on the attendee list's linked user IDs.
+      const completedAt = new Date().toISOString();
+      const { data: batchTasks, error: batchTasksError } = await admin
+        .from("dgs_toolbox_tbt_tasks")
+        .select("id")
+        .eq("batch_id", session.batch_id)
+        .eq("status", "outstanding");
+      if (batchTasksError) throw batchTasksError;
+
+      const taskIds = (batchTasks || []).map((task: any) => task.id);
+      if (taskIds.length) {
         const { error: completionError } = await admin.from("dgs_toolbox_tbt_tasks").update({
-          status: "completed", completed_at: new Date().toISOString(), completed_session_id: sessionId
-        }).eq("batch_id", session.batch_id).in("user_id", attendedUserIds);
+          status: "completed", completed_at: completedAt, completed_session_id: sessionId
+        }).in("id", taskIds);
         if (completionError) throw completionError;
       }
-      return json({ success: true, completed_user_count: attendedUserIds.length, submitted_at: new Date().toISOString() });
+
+      const { error: updateError } = await admin.from("dgs_toolbox_tbt_sessions").update({
+        deliverer_name: delivererName, deliverer_signature_path: signaturePath,
+        deliverer_signed_at: completedAt, submitted_at: completedAt
+      }).eq("id", sessionId).is("submitted_at", null);
+      if (updateError) throw updateError;
+      return json({ success: true, completed_task_count: taskIds.length, submitted_at: completedAt });
     }
 
     let target: any = null;
