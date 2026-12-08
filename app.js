@@ -19,6 +19,8 @@ let session = null, profile = null, currentSection = "dashboard", plantForm = nu
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const isAdmin = () => ["Super Admin","Admin"].includes(profile?.role);
 const isSuper = () => profile?.role === "Super Admin";
+// PUWER management access is deliberately separate from general DGS administration.
+const canManagePlantChecks = () => ["Super Admin", "Admin", "Plant"].includes(profile?.role);
 const notify = (msg) => window.alert(msg);
 const log = async (action, targetId = null, details = {}) => {
   // Audit rows are written server-side for privileged changes; this client event is informational only.
@@ -41,6 +43,11 @@ async function getPermissions() {
   for (const row of roleRows || []) result[row.app_key] = row.allowed;
   for (const row of userRows || []) result[row.app_key] = row.allowed;
   if (isAdmin()) result.user_management = true;
+  // Every active DGS role may complete an inspection. Only the three named
+  // roles may open the separate Plant Management area. These rules override
+  // individual app-section toggles for this module only.
+  result.plant_checks = true;
+  result.plant_management = canManagePlantChecks();
   return result;
 }
 async function edge(action, payload = {}) {
@@ -114,6 +121,7 @@ function shell(content, title = "Dashboard") {
 }
 let permissions = {};
 async function navigate(section) {
+  if (section === "plant_management" && !canManagePlantChecks()) return notify("Only Super Admin, Admin and Plant can access Plant Management.");
   if (section !== "dashboard" && section !== "user_management" && !permissions[section]) return notify("You do not have permission to access this application.");
   currentSection = section;
   if (section === "dashboard") return dashboard();
@@ -737,6 +745,8 @@ function canvasHasInk(canvas){const d=canvas.getContext("2d").getImageData(0,0,c
 function signatureBlob(canvas){return new Promise(resolve=>canvas.toBlob(resolve,"image/png"));}
 
 function openPlantChecks() {
+  // Inspection entry is available to every active role; this screen contains
+  // the inspection form only. Management/report access is a separate section.
   currentSection = "plant_checks";
   shell('<section class="card"><button id="back-dashboard" class="btn secondary">← Dashboard</button><div id="plant-host"></div></section>', "PUWER Plant Checks");
   document.querySelector("#back-dashboard").onclick = () => { plantForm?.destroy?.(); dashboard(); };
