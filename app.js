@@ -207,7 +207,7 @@ async function dashboard() {
  const outstandingHandbook = (handbookAssignments || []).filter(a => a.status !== "Completed" && !acknowledged.has(a.id));
 const handbookTaskCompleted = (tasks || []).some(t => /handbook/i.test(`${t.title} ${t.description || ""}`) && String(t.status || "").toLowerCase() === "completed");
 const visibleNotices = (notices || []).filter(n => !(/handbook/i.test(`${n.title} ${n.message}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
-const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${t.description || ""}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
+const visibleTasks = (tasks || []).filter(t => String(t.status || "").toLowerCase() !== "completed" && !(/handbook/i.test(`${t.title} ${t.description || ""}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
   const { data: toolboxTasks, error: toolboxTaskError } = await supabase.from("dgs_toolbox_tbt_tasks").select("id,batch_id,status,created_at,dgs_toolbox_tbt_batches(site_name,due_date,toolbox_talk_id)").eq("user_id", profile.id).eq("status", "outstanding").order("created_at", { ascending: false });
   if (toolboxTaskError) console.warn("Toolbox task load:", toolboxTaskError.message);
   const outstandingToolboxTasks = toolboxTasks || [];
