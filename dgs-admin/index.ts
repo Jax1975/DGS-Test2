@@ -28,10 +28,144 @@ Deno.serve(async req => {
     const action = body.action;
     const targetId = body.user_id;
     const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "get_toolbox_session_attendees", "cancel_toolbox_session", "signoff_toolbox_session", "search_toolbox_users", "get_toolbox_pdf_assets", "create_one_off_toolbox_session", "acknowledge_handbook"];
+    const plantCheckUserActions = ["list_plant_supervisors", "create_plant_inspection_signoff", "list_my_plant_signoffs", "signoff_plant_inspection"];
     const toolboxAdminActions = ["list_tbt_sites", "create_tbt_site", "create_toolbox_talk", "update_toolbox_talk", "archive_toolbox_talk", "assign_toolbox_talk", "remove_toolbox_assignment"];
     const isToolboxAdmin = ["Super Admin", "Admin", "Health & Safety"].includes(actor.role);
-    if (!toolboxUserActions.includes(action) && !toolboxAdminActions.includes(action) && !isToolboxAdmin) {
+    if (!toolboxUserActions.includes(action) && !toolboxAdminActions.includes(action) && !plantCheckUserActions.includes(action) && !isToolboxAdmin) {
       return json({ error: "Administrator access required" }, 403);
+    }
+
+    // PUWER supervisor selection and two-stage inspection sign-off.
+    if (action === "list_plant_supervisors") {
+      const [{ data: roleAccess, error: roleAccessError }, { data: userAccess, error: userAccessError }] = await Promise.all([
+        admin.from("dgs_role_permissions").select("allowed").eq("role", actor.role).eq("app_key", "plant_checks").maybeSingle(),
+        admin.from("dgs_user_permissions").select("allowed").eq("user_id", caller.id).eq("app_key", "plant_checks").maybeSingle()
+      ]);
+      if (roleAccessError) throw roleAccessError;
+      if (userAccessError) throw userAccessError;
+      const hasPlantAccess = userAccess?.allowed ?? roleAccess?.allowed ?? false;
+      if (!hasPlantAccess) return json({ error: "You do not have access to PUWER Plant Checks" }, 403);
+      const { data, error } = await admin.from("dgs_profiles")
+        .select("id,full_name,email,role")
+        .eq("status", "active").is("deleted_at", null)
+        .in("role", ["Supervisor", "Manager", "Plant"])
+        .order("full_name", { ascending: true });
+      if (error) throw error;
+      const candidates = data || [];
+      const ids = candidates.map(u => u.id);
+      const [{ data: roleRows, error: roleRowsError }, { data: userRows, error: userRowsError }] = await Promise.all([
+        admin.from("dgs_role_permissions").select("role,allowed").eq("app_key", "plant_checks").in("role", ["Supervisor", "Manager", "Plant"]),
+        ids.length ? admin.from("dgs_user_permissions").select("user_id,allowed").eq("app_key", "plant_checks").in("user_id", ids) : Promise.resolve({ data: [], error: null })
+      ]);
+      if (roleRowsError) throw roleRowsError;
+      if (userRowsError) throw userRowsError;
+      const roleAllowed = new Map((roleRows || []).map(row => [row.role, row.allowed]));
+      const userAllowed = new Map((userRows || []).map(row => [row.user_id, row.allowed]));
+      const supervisorsWithAccess = candidates.filter(u => String(u.full_name || "").trim() && (userAllowed.has(u.id) ? userAllowed.get(u.id) : roleAllowed.get(u.role) === true));
+      return json({ success: true, supervisors: supervisorsWithAccess.map(u => ({ id: u.id, name: u.full_name, email: u.email || "", role: u.role })) });
+    }
+
+    if (action === "create_plant_inspection_signoff") {
+      const inspectionId = String(body.inspection_id || "");
+      const supervisorId = String(body.supervisor_id || "");
+      if (!inspectionId || !supervisorId) return json({ error: "Inspection and selected supervisor are required" }, 400);
+      const { data: inspection, error: inspectionError } = await admin.from("dgs_inspections")
+        .select("id,user_id,plant_id,site_id,inspection_date,inspection_data").eq("id", inspectionId).single();
+      if (inspectionError) throw inspectionError;
+      if (inspection.user_id !== caller.id) return json({ error: "You can only assign sign-off for an inspection you submitted" }, 403);
+      const inspectionData = inspection.inspection_data || {};
+      const details = inspectionData.details || {};
+      if (details.signoffSupervisorId !== supervisorId) return json({ error: "The selected supervisor does not match the inspection record" }, 400);
+      const { data: supervisor, error: supervisorError } = await admin.from("dgs_profiles")
+        .select("id,full_name,role,status").eq("id", supervisorId).is("deleted_at", null).single();
+      if (supervisorError) throw supervisorError;
+      if (supervisor.status !== "active" || !["Supervisor", "Manager", "Plant"].includes(supervisor.role)) {
+        return json({ error: "The selected supervisor is no longer an active authorised user" }, 409);
+      }
+      if (inspectionData.supervisorTaskId) return json({ success: true, task_id: inspectionData.supervisorTaskId, already_assigned: true });
+      const plantLabel = [details.plantType, details.make, details.fleetNumber].filter(Boolean).join(" – ") || "Plant asset";
+      const { data: existingTask, error: existingTaskError } = await admin.from("dgs_tasks")
+        .select("id").eq("assigned_to", supervisorId).like("title", "PUWER sign-off:%")
+        .ilike("description", `%Inspection ID: ${inspection.id}%`).maybeSingle();
+      if (existingTaskError) throw existingTaskError;
+      if (existingTask?.id) {
+        const { error: linkError } = await admin.from("dgs_inspections").update({ inspection_data: { ...inspectionData, supervisorSignoffStatus: "pending", supervisorTaskId: existingTask.id } }).eq("id", inspection.id);
+        if (linkError) throw linkError;
+        return json({ success: true, task_id: existingTask.id, already_assigned: true });
+      }
+      const { data: task, error: taskError } = await admin.from("dgs_tasks").insert({
+        title: `PUWER sign-off: ${plantLabel}`,
+        description: `Review and sign off the PUWER inspection for ${details.site || "the recorded site"} (${inspection.inspection_date || inspectionData.date || "date not recorded"}). Inspection ID: ${inspection.id}`,
+        due_date: inspection.inspection_date || inspectionData.date || null,
+        status: "outstanding",
+        assigned_to: supervisorId,
+        created_by: caller.id
+      }).select("id").single();
+      if (taskError) throw taskError;
+      const updatedData = {
+        ...inspectionData,
+        supervisorSignoffStatus: "pending",
+        supervisorTaskId: task.id,
+        supervisorAssignedAt: new Date().toISOString()
+      };
+      const { error: updateError } = await admin.from("dgs_inspections").update({ inspection_data: updatedData }).eq("id", inspection.id);
+      if (updateError) throw updateError;
+      const { error: notificationError } = await admin.from("dgs_notifications").insert({
+        user_id: supervisorId,
+        title: "PUWER inspection sign-off required",
+        message: `${plantLabel} at ${details.site || "the recorded site"} is awaiting your review and sign-off.`,
+        app_key: "plant_checks",
+        related_id: inspection.id
+      });
+      if (notificationError) console.warn("PUWER sign-off notification could not be created:", notificationError.message);
+      return json({ success: true, task_id: task.id });
+    }
+
+    if (action === "list_my_plant_signoffs") {
+      const { data: tasks, error: taskError } = await admin.from("dgs_tasks")
+        .select("id,title,description,due_date,status,created_at")
+        .eq("assigned_to", caller.id).eq("status", "outstanding")
+        .like("title", "PUWER sign-off:%").order("created_at", { ascending: false });
+      if (taskError) throw taskError;
+      const ids = (tasks || []).map(t => String(t.description || "").match(/Inspection ID:\s*([0-9a-f-]{36})/i)?.[1]).filter(Boolean);
+      if (!ids.length) return json({ success: true, items: [] });
+      const { data: records, error: recordsError } = await admin.from("dgs_inspections")
+        .select("id,user_id,plant_id,site_id,inspection_date,inspection_data,created_at").in("id", ids);
+      if (recordsError) throw recordsError;
+      const taskByInspection = new Map((tasks || []).map(t => [String(t.description || "").match(/Inspection ID:\s*([0-9a-f-]{36})/i)?.[1], t]));
+      return json({ success: true, items: (records || []).map(record => ({ ...record, task: taskByInspection.get(record.id) || null })) });
+    }
+
+    if (action === "signoff_plant_inspection") {
+      const inspectionId = String(body.inspection_id || "");
+      const taskId = String(body.task_id || "");
+      const signerName = String(body.signer_name || "").trim();
+      if (!inspectionId || !taskId || !signerName) return json({ error: "Inspection, task and sign-off name are required" }, 400);
+      const { data: task, error: taskError } = await admin.from("dgs_tasks")
+        .select("id,assigned_to,status,description").eq("id", taskId).single();
+      if (taskError) throw taskError;
+      if (task.assigned_to !== caller.id) return json({ error: "This sign-off task is assigned to another user" }, 403);
+      if (!String(task.description || "").includes(`Inspection ID: ${inspectionId}`)) return json({ error: "The task does not match this inspection" }, 400);
+      const { data: inspection, error: inspectionError } = await admin.from("dgs_inspections")
+        .select("id,inspection_data").eq("id", inspectionId).single();
+      if (inspectionError) throw inspectionError;
+      const current = inspection.inspection_data || {};
+      if (current.supervisorTaskId !== taskId) return json({ error: "This inspection is not assigned to this sign-off task" }, 409);
+      if (current.supervisorSignoffStatus === "completed") {
+        if (task.status !== "completed") {
+          const { error: repairTaskError } = await admin.from("dgs_tasks").update({ status: "completed" }).eq("id", taskId).eq("assigned_to", caller.id);
+          if (repairTaskError) throw repairTaskError;
+        }
+        return json({ success: true, already_completed: true });
+      }
+      if (current.supervisorSignoffStatus !== "pending") return json({ error: "This inspection is not awaiting your sign-off" }, 409);
+      const signedAt = new Date().toISOString();
+      const updatedData = { ...current, supervisorSignoffStatus: "completed", supervisorSignedAt: signedAt, supervisorSignedBy: caller.id, supervisorSignoffName: signerName };
+      const { error: updateError } = await admin.from("dgs_inspections").update({ inspection_data: updatedData }).eq("id", inspectionId);
+      if (updateError) throw updateError;
+      const { error: completeError } = await admin.from("dgs_tasks").update({ status: "completed" }).eq("id", taskId).eq("assigned_to", caller.id);
+      if (completeError) throw completeError;
+      return json({ success: true, signed_at: signedAt });
     }
 
     // Create short-lived signed URLs for the original TBT and its signature images.
