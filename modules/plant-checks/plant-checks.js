@@ -50,7 +50,6 @@ export function mountPlantChecks(target, options = {}) {
             ${field("Registration / Serial No.","serial",data.details.serial)}
             ${field("Engine hours / Odometer","hours",data.details.hours)}
             ${field("Operator","operator",data.details.operator || options.operatorName || "")}
-            ${field("Supervisor","supervisor",data.details.supervisor)}
           </div>
         </section>
         <section class="pc-card">
@@ -75,12 +74,8 @@ export function mountPlantChecks(target, options = {}) {
             <label>Plant status<select name="status" required><option value="">Select plant status...</option>
               ${statusOptions.map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
             </select></label>
-            ${field("Operator name","signoffOperator",data.details.operator)}
             <label>Supervisor / authorised person<input name="signoffSupervisor" list="pc-supervisor-options" value="${esc(data.details.signoffSupervisor||"")}" placeholder="Search supervisor or manager..." autocomplete="off"><datalist id="pc-supervisor-options">${(options.supervisors||[]).map(person=>`<option value="${esc(person.name)}" label="${esc(person.role)}${person.email?` · ${esc(person.email)}`:""}" data-user-id="${esc(person.id)}"></option>`).join("")}</datalist></label>
             ${field("Supervisor date / time","supervisorDateTime",data.details.supervisorDateTime,"datetime-local")}
-            ${field("Repair released by","releasedBy",data.repair?.releasedBy)}
-            ${field("Repair close-out date / time","repairDateTime",data.repair?.dateTime,"datetime-local")}
-            <label>Repair status<select name="repairStatus"><option value="">Select...</option><option ${data.repair?.status==="Repair outstanding"?"selected":""}>Repair outstanding</option><option ${data.repair?.status==="Repair Complete"?"selected":""}>Repair Complete</option></select></label>
           </div>
           <p class="pc-declaration">Operator declaration: I have completed the applicable checks and reported all defects.</p>
         </section>
@@ -197,9 +192,8 @@ export function mountPlantChecks(target, options = {}) {
     data.date=fd.get("date");data.time=fd.get("time");
     const selectedSupervisorName=String(fd.get("signoffSupervisor")||"").trim();
     const selectedSupervisor=(options.supervisors||[]).find(person=>String(person.name||"").trim().toLowerCase()===selectedSupervisorName.toLowerCase());
-    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),supervisor:fd.get("supervisor"),signoffSupervisor:selectedSupervisor?.name||selectedSupervisorName,signoffSupervisorId:selectedSupervisor?.id||data.details.signoffSupervisorId||"",supervisorDateTime:fd.get("supervisorDateTime")};
+    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),signoffSupervisor:selectedSupervisor?.name||selectedSupervisorName,signoffSupervisorId:selectedSupervisor?.id||data.details.signoffSupervisorId||"",supervisorDateTime:fd.get("supervisorDateTime")};
     data.status=fd.get("status");
-    data.repair={releasedBy:fd.get("releasedBy"),dateTime:fd.get("repairDateTime"),status:fd.get("repairStatus")};
   }
   renderChecks(); renderDefects();
   form.elements.plantType.addEventListener("change",renderSpecific);
