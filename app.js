@@ -815,7 +815,7 @@ function openPlantChecks() {
   plantForm = mountPuwerDashboard("#plant-host", {
     supabase,
     profile,
-    canManage: canManagePlant(),
+    canManage: ["Super Admin","Admin","Plant","Manager","Supervisor"].includes(profile?.role),
     onBack: dashboard
   });
 }
