@@ -1,207 +1,26 @@
-/**
- * DGS Plant Register - add and view active plant assets.
- * Persistence and authorisation are enforced by Supabase RLS.
- */
+/** DGS Plant Register - asset management with searchable filters. */
 export function mountPlantRegister(target, { supabase, profile, canManageDgs = false, onBack } = {}) {
   const root = typeof target === "string" ? document.querySelector(target) : target;
   if (!root) throw new Error("Plant Register mount target not found");
   if (!supabase || !profile) throw new Error("Plant Register requires an authenticated Supabase client and profile");
-
-  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
-  const plantTypes = [
-    "Articulated dump truck (ADT)", "ATV", "Crusher", "Dozer", "Excavator",
-    "Fuel tank / bowser", "Generator", "Loading shovel", "Other", "Piling rig",
-    "Powder silo trailer", "Pump", "Roller", "Screener", "Silo",
-    "Telehandler", "Tractor", "Tractor and Stehr dust free stabiliser",
-    "Tractor and spreader", "Vacuum tank", "Wirtgen / milling machine"
-  ].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
-  let assets = [];
-  let previousHirers = [];
-  let saving = false;
-  let registerStatus = "active";
-  let changingAssetId = null;
-
-  root.innerHTML = `
-    <style>
-      .pr-wrap{display:grid;gap:18px;color:var(--text,#172033)}
-      .pr-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-      .pr-tabs{display:flex;gap:8px;flex-wrap:wrap}
-      .pr-tab,.pr-btn{border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;background:#fff;color:#172033;font:inherit;cursor:pointer}
-      .pr-tab[aria-selected="true"],.pr-btn.primary{background:#168447;color:#fff;border-color:#168447}
-      .pr-card{background:#fff;border:1px solid #dbe2ea;border-radius:12px;padding:18px;box-shadow:0 1px 3px #0000000a}
-      .pr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}
-      .pr-grid label{display:grid;gap:6px;font-weight:600;font-size:14px}
-      .pr-grid input,.pr-grid select{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:7px;padding:10px;font:inherit;background:#fff;color:#172033}
-      .pr-actions{display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
-      .pr-note,.pr-status{color:#526174;font-size:13px}.pr-status{min-height:18px;margin-top:10px}
-      .pr-table-wrap{overflow:auto}.pr-table{width:100%;border-collapse:collapse;font-size:14px}.pr-table th,.pr-table td{text-align:left;padding:10px;border-bottom:1px solid #e5eaf0;white-space:nowrap}.pr-table th{background:#f7f9fc}
-      .pr-empty{padding:18px;text-align:center;color:#64748b;background:#f8fafc;border-radius:8px}
-      @media(max-width:600px){.pr-card{padding:13px}.pr-table{font-size:12px}}
-    </style>
-    <section class="pr-wrap">
-      <div class="pr-toolbar">
-        <div><h2 style="margin:0">Plant Register</h2><p class="pr-note" style="margin:5px 0 0">Add plant assets and view active plant available for PUWER inspections.</p></div>
-        <button type="button" class="pr-btn" data-back>← Back</button>
-      </div>
-      <section class="pr-card">
-        <div class="pr-tabs" role="tablist" aria-label="Plant asset type">
-          ${canManageDgs ? '<button type="button" class="pr-tab" data-tab="DGS" aria-selected="true">DGS Plant</button>' : ''}
-          <button type="button" class="pr-tab" data-tab="Hired" aria-selected="${canManageDgs ? "false" : "true"}">Hired Plant</button>
-          <button type="button" class="pr-tab" data-tab="register" aria-selected="false">Plant Register</button>
-        </div>
-        <div id="pr-panel" style="margin-top:16px"></div>
-      </section>
-    </section>`;
-
-  const panel = root.querySelector("#pr-panel");
-  let activeTab = canManageDgs ? "DGS" : "Hired";
-  root.querySelector("[data-back]").addEventListener("click", () => onBack?.());
-  root.querySelectorAll("[data-tab]").forEach(button => button.addEventListener("click", () => {
-    activeTab = button.dataset.tab;
-    root.querySelectorAll("[data-tab]").forEach(tab => tab.setAttribute("aria-selected", String(tab === button)));
-    renderPanel();
-  }));
-
-  async function loadAssets() {
-    const { data, error } = await supabase.from("plants")
-      .select("id,asset_type,site_id,plant_type,make_model,serial_number,fleet_number,hirer,created_at,active")
-      .eq("active", registerStatus === "active").order("created_at", { ascending: false });
-    if (error) throw error;
-    assets = data || [];
-    previousHirers = [...new Set(assets
-      .filter(a => a.asset_type === "Hired" && a.hirer)
-      .map(a => String(a.hirer).trim())
-      .filter(Boolean))]
-      .sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const plantTypes = ["Excavator","Dozer","Piling rig","Articulated dump truck (ADT)","Powder silo trailer","Silo","Generator","Pump","Fuel tank / bowser","Vacuum tank","Tractor","Roller","Telehandler","ATV","Loading shovel","Crusher","Screener","Wirtgen / milling machine","Tractor and spreader","Tractor and Stehr dust free stabiliser","Other"];
+  const canEdit = ["Super Admin","Admin","Plant"].includes(profile.role);
+  let sites=[], assets=[], activeTab=canManageDgs?"DGS":"Hired", saving=false;
+  root.innerHTML=`<style>
+  .pr-wrap{display:grid;gap:18px;color:#17251d}.pr-toolbar,.pr-tabs,.pr-actions,.pr-filters{display:flex;gap:9px;align-items:center;justify-content:space-between;flex-wrap:wrap}.pr-tabs{justify-content:flex-start}.pr-tab,.pr-btn{border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;background:#fff;color:#172033;font:inherit;cursor:pointer}.pr-tab[aria-selected="true"],.pr-btn.primary{background:#168447;color:#fff;border-color:#168447}.pr-card{background:#fff;border:1px solid #dbe2ea;border-radius:12px;padding:15px}.pr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}.pr-grid label,.pr-filter{display:grid;gap:6px;font-weight:600;font-size:13px}.pr-grid input,.pr-grid select,.pr-filter input,.pr-filter select{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:7px;padding:9px;font:inherit;background:#fff;color:#172033}.pr-table-wrap{overflow:auto}.pr-table{width:100%;border-collapse:collapse;font-size:14px}.pr-table th,.pr-table td{text-align:left;padding:9px;border-bottom:1px solid #e5eaf0;vertical-align:middle}.pr-table th{background:#f7f9fc;white-space:nowrap}.pr-note,.pr-status{color:#526174;font-size:13px}.pr-empty{padding:18px;text-align:center;color:#64748b;background:#f8fafc;border-radius:8px}.pr-modal{position:fixed;z-index:100001;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:18px}.pr-modal>section{background:#fff;color:#172033;border-radius:12px;padding:20px;width:min(720px,100%);max-height:90vh;overflow:auto}.pr-actions{justify-content:flex-end;margin-top:14px}@media(max-width:600px){.pr-table{font-size:12px}.pr-table th,.pr-table td{padding:7px}}
+  </style><section class="pr-wrap"><div class="pr-toolbar"><div><h2 style="margin:0">Plant Register</h2><p class="pr-note" style="margin:5px 0 0">Add plant assets and view active plant available for PUWER inspections.</p></div><button type="button" class="pr-btn" data-back>← Back</button></div><section class="pr-card"><div class="pr-tabs" role="tablist" aria-label="Plant asset type">${canManageDgs?'<button type="button" class="pr-tab" data-tab="DGS" aria-selected="true">DGS Plant</button>':''}<button type="button" class="pr-tab" data-tab="Hired" aria-selected="${canManageDgs?'false':'true'}">Hired Plant</button><button type="button" class="pr-tab" data-tab="register" aria-selected="false">Plant Register</button></div><div id="pr-panel" style="margin-top:16px"></div></section></section>`;
+  const panel=root.querySelector("#pr-panel");
+  root.querySelector("[data-back]").onclick=()=>onBack?.();
+  root.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{activeTab=b.dataset.tab;root.querySelectorAll("[data-tab]").forEach(t=>t.setAttribute("aria-selected",String(t===b)));renderPanel();});
+  async function loadSites(){const {data,error}=await supabase.from("dgs_sites").select("id,site_name").eq("active",true).order("site_name");if(error)throw error;sites=data||[];}
+  async function loadAssets(){const {data,error}=await supabase.from("plants").select("id,asset_type,site_id,plant_type,make_model,serial_number,fleet_number,hirer,active,created_at").eq("active",true).order("created_at",{ascending:false});if(error)throw error;assets=data||[];}
+  function renderForm(type){const isDgs=type==="DGS";panel.innerHTML=`<h3 style="margin:0 0 6px">Add ${isDgs?"DGS-owned":"hired"} plant</h3><p class="pr-note">${isDgs?"Only Super Admin, Admin and Plant can add DGS-owned assets.":"All users with Plant Checks access can add hired plant."}</p><form id="pr-form"><div class="pr-grid"><label>Project / Site<select name="site_id" required><option value="">Select site...</option>${sites.map(s=>`<option value="${esc(s.id)}">${esc(s.site_name)}</option>`).join("")}</select></label><label>Plant type<select name="plant_type" required><option value="">Select plant type...</option>${plantTypes.map(t=>`<option>${esc(t)}</option>`).join("")}</select></label><label>Make / Model<input name="make_model" maxlength="160" required placeholder="Enter make and model"></label><label>Serial number<input name="serial_number" maxlength="120" placeholder="Enter serial number"></label><label>${isDgs?"Fleet number":"Fleet number / Hire reference"}<input name="fleet_number" maxlength="120" placeholder="Enter fleet number or hire reference"></label>${isDgs?"":'<label>Hirer<input name="hirer" maxlength="160" placeholder="Enter hire company"></label>'}</div><div class="pr-actions"><button class="pr-btn primary" type="submit">Save ${isDgs?"DGS":"hired"} plant</button></div><p class="pr-status" id="pr-status" role="status"></p></form>`;
+    const form=panel.querySelector("#pr-form");form.onsubmit=async e=>{e.preventDefault();if(saving)return;const fd=new FormData(form);const record={asset_type:type,site_id:String(fd.get("site_id")),plant_type:String(fd.get("plant_type")),make_model:String(fd.get("make_model")).trim(),serial_number:String(fd.get("serial_number")||"").trim()||null,fleet_number:String(fd.get("fleet_number")||"").trim()||null,hirer:String(fd.get("hirer")||"").trim()||null,created_by:profile.id};if(!record.site_id||!record.plant_type||!record.make_model)return;saving=true;const button=form.querySelector("button[type=submit]"),status=form.querySelector("#pr-status");button.disabled=true;status.textContent="Saving plant asset...";try{const {error}=await supabase.from("plants").insert(record);if(error)throw error;status.textContent="Plant asset saved successfully.";form.reset();await loadAssets();window.dispatchEvent(new CustomEvent("dgs:plant-assets-updated"));}catch(error){status.textContent=`Could not save plant: ${error.message}`;}finally{saving=false;button.disabled=false;}};
   }
-  function renderForm(type) {
-    const isDgs = type === "DGS";
-    panel.innerHTML = `
-      <h3 style="margin:0 0 6px">Add ${isDgs ? "DGS-owned" : "hired"} plant</h3>
-      <p class="pr-note">${isDgs ? "Only Super Admin, Admin and Plant can add DGS-owned assets." : "All users with Plant Checks access can add hired plant."}</p>
-      <form id="pr-form">
-        <div class="pr-grid">
-          <label>Plant type<select name="plant_type" required><option value="">Select plant type...</option>${plantTypes.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join("")}</select></label>
-          ${isDgs ? "" : `<label>Hirer<input name="hirer" list="pr-hirer-options" maxlength="160" required placeholder="Search or enter hire company" autocomplete="organization"><datalist id="pr-hirer-options">${previousHirers.map(h=>`<option value="${esc(h)}"></option>`).join("")}</datalist></label>`}
-          <label>Make / Model<input name="make_model" maxlength="160" required placeholder="Enter make and model"></label>
-          <label>Serial number<input name="serial_number" maxlength="120" placeholder="Enter serial number"></label>
-          <label>${isDgs ? "Fleet number" : "Fleet number / Hire reference"}<input name="fleet_number" maxlength="120" placeholder="Enter fleet number or hire reference"></label>
-        </div>
-        <div class="pr-actions"><button class="pr-btn primary" type="submit">Save ${isDgs ? "DGS" : "hired"} plant</button></div>
-        <p class="pr-status" id="pr-status" role="status" aria-live="polite"></p>
-      </form>`;
-    const form = panel.querySelector("#pr-form");
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      if (saving) return;
-      const fd = new FormData(form);
-      const plantType = String(fd.get("plant_type") || "").trim();
-      const makeModel = String(fd.get("make_model") || "").trim();
-      if (!plantType || !makeModel) return;
-      saving = true;
-      const submit = form.querySelector("button[type=submit]");
-      const status = form.querySelector("#pr-status");
-      submit.disabled = true; submit.textContent = "Saving..."; status.textContent = "Saving plant asset...";
-      const record = {
-        asset_type: type,
-        plant_type: plantType,
-        make_model: makeModel,
-        hirer: type === "Hired" ? (String(fd.get("hirer") || "").trim() || null) : null,
-        serial_number: String(fd.get("serial_number") || "").trim() || null,
-        fleet_number: String(fd.get("fleet_number") || "").trim() || null,
-        created_by: profile.id
-      };
-      try {
-        const { error } = await supabase.from("plants").insert(record);
-        if (error) throw error;
-        status.textContent = "Plant asset saved successfully.";
-        form.reset();
-        await loadAssets();
-        window.dispatchEvent(new CustomEvent("dgs:plant-assets-updated"));
-      } catch (error) {
-        status.textContent = `Could not save plant: ${error.message}`;
-      } finally {
-        saving = false; submit.disabled = false; submit.textContent = `Save ${isDgs ? "DGS" : "hired"} plant`;
-      }
-    });
-  }
-  async function setAssetArchived(asset, archived) {
-    if (!canManageDgs || changingAssetId) return;
-    const action = archived ? "archive" : "restore";
-    const label = `${asset.plant_type} – ${asset.make_model}`;
-    if (!window.confirm(`Are you sure you want to ${action} ${label}? Existing inspection records will be retained.`)) return;
-    changingAssetId = asset.id;
-    try {
-      const { error } = await supabase.from("plants")
-        .update({ active: !archived, updated_at: new Date().toISOString() })
-        .eq("id", asset.id);
-      if (error) throw error;
-      await loadAssets();
-      renderRegister();
-      window.dispatchEvent(new CustomEvent("dgs:plant-assets-updated"));
-    } catch (error) {
-      window.alert(`Could not ${action} plant asset: ${error.message}`);
-    } finally {
-      changingAssetId = null;
-    }
-  }
-
-  async function moveAssetSite(asset, siteId) {
-    if (!canManageDgs || !siteId || siteId === asset.site_id) return;
-    const siteName = siteOptions.find(s => s.id === siteId)?.site_name || "selected site";
-    if (!window.confirm(`Move ${asset.plant_type} – ${asset.make_model} to ${siteName}? New inspections will use this site; historical inspections will retain their original site.`)) return;
-    try {
-      const { error } = await supabase.from("plants").update({ site_id: siteId, updated_at: new Date().toISOString() }).eq("id", asset.id);
-      if (error) throw error;
-      await loadAssets(); renderRegister();
-      window.dispatchEvent(new CustomEvent("dgs:plant-assets-updated"));
-    } catch (error) { window.alert(`Could not move plant: ${error.message}`); }
-  }
-  let siteOptions = [];
-  async function renderRegister() {
-    const archived = registerStatus === "archived";
-    const statusLabel = archived ? "Archived" : "Active";
-    if (canManageDgs) {
-      const { data, error } = await supabase.from("dgs_sites").select("id,site_name").eq("active", true).order("site_name");
-      if (error) throw error;
-      siteOptions = data || [];
-    }
-    panel.innerHTML = `
-      <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px">
-        <h3 style="margin:0">${statusLabel} plant assets</h3>
-        ${canManageDgs ? `<div class="pr-tabs" role="tablist" aria-label="Plant asset status">
-          <button type="button" class="pr-tab" data-register-status="active" aria-selected="${!archived}">Active plant</button>
-          <button type="button" class="pr-tab" data-register-status="archived" aria-selected="${archived}">Archived plant</button>
-        </div>` : ""}
-      </div>
-      ${assets.length ? `<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Ownership</th><th>Hirer</th><th>Plant type</th><th>Make / Model</th><th>Serial number</th><th>Fleet / Hire ref</th><th>Current site</th>${canManageDgs ? "<th>Action</th>" : ""}</tr></thead><tbody>${assets.map(a=>`<tr><td>${a.asset_type === "DGS" ? "DGS-owned" : "Hired"}</td><td>${esc(a.hirer || "—")}</td><td>${esc(a.plant_type)}</td><td>${esc(a.make_model)}</td><td>${esc(a.serial_number || "—")}</td><td>${esc(a.fleet_number || "—")}</td><td>${esc(siteOptions.find(s => s.id === a.site_id)?.site_name || "Unassigned")}</td>${canManageDgs ? `<td>${!archived ? `<select data-move-site="${esc(a.id)}"><option value="">Move to site...</option>${siteOptions.map(s=>`<option value="${esc(s.id)}" ${s.id===a.site_id?"selected":""}>${esc(s.site_name)}</option>`).join("")}</select><button type="button" class="pr-btn" data-move-save="${esc(a.id)}">Move</button>` : ""}<button type="button" class="pr-btn ${archived ? "primary" : ""}" data-asset-action="${archived ? "restore" : "archive"}" data-asset-id="${esc(a.id)}">${archived ? "Restore" : "Archive"}</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : `<div class="pr-empty">No ${statusLabel.toLowerCase()} plant assets found.</div>`}
-      <p class="pr-note" style="margin:12px 0 0">${archived ? "Restoring an asset makes it available again for future PUWER inspections. Previous records remain retained." : "Archiving removes an asset from active plant selection for new inspections. Existing inspection records are retained."}</p>`;
-    panel.querySelectorAll("[data-register-status]").forEach(button => button.addEventListener("click", async () => {
-      registerStatus = button.dataset.registerStatus;
-      panel.textContent = "Loading plant assets...";
-      try { await loadAssets(); renderRegister(); }
-      catch (error) { panel.innerHTML = `<p class="pr-status" role="alert">Could not load plant assets: ${esc(error.message)}</p>`; }
-    }));
-    panel.querySelectorAll("[data-asset-action]").forEach(button => button.addEventListener("click", () => {
-      const asset = assets.find(a => a.id === button.dataset.assetId);
-      if (asset) setAssetArchived(asset, button.dataset.assetAction === "archive");
-    }));
-    panel.querySelectorAll("[data-move-save]").forEach(button => button.addEventListener("click", () => {
-      const asset = assets.find(a => a.id === button.dataset.moveSave);
-      const siteId = panel.querySelector(`[data-move-site="${button.dataset.moveSave}"]`)?.value;
-      if (asset) moveAssetSite(asset, siteId);
-    }));
-  }
-  function renderPanel() {
-    if (activeTab === "register") return renderRegister();
-    if (activeTab === "DGS" && !canManageDgs) { activeTab = "Hired"; return renderPanel(); }
-    renderForm(activeTab);
-  }
-  async function init() {
-    panel.textContent = "Loading plant assets...";
-    try { await loadAssets(); renderPanel(); }
-    catch (error) { panel.innerHTML = `<p class="pr-status" role="alert">Could not load the plant register: ${esc(error.message)}</p>`; }
-  }
-  init();
-  return { refresh: async () => { await loadAssets(); renderPanel(); }, destroy: () => { root.innerHTML = ""; } };
+  function openEdit(asset){const modal=document.createElement("div");modal.className="pr-modal";modal.innerHTML=`<section><div class="pr-toolbar"><h2 style="margin:0">Edit plant asset</h2><button type="button" class="pr-btn" data-close>Close</button></div><form data-edit-form><div class="pr-grid"><label>Ownership<input value="${asset.asset_type==="DGS"?"DGS-owned":"Hired"}" disabled></label><label>Project / Site<select name="site_id"><option value="">Unassigned</option>${sites.map(s=>`<option value="${esc(s.id)}" ${s.id===asset.site_id?"selected":""}>${esc(s.site_name)}</option>`).join("")}</select></label><label>Plant type<select name="plant_type">${plantTypes.map(t=>`<option ${t===asset.plant_type?"selected":""}>${esc(t)}</option>`).join("")}</select></label><label>Make / Model<input name="make_model" value="${esc(asset.make_model)}" required maxlength="160"></label><label>Serial number<input name="serial_number" value="${esc(asset.serial_number||"")}" maxlength="120"></label><label>Fleet / Hire reference<input name="fleet_number" value="${esc(asset.fleet_number||"")}" maxlength="120"></label><label>Hirer<input name="hirer" value="${esc(asset.hirer||"")}" maxlength="160"></label></div><p class="pr-status" data-edit-status></p><div class="pr-actions"><button type="button" class="pr-btn" data-close>Cancel</button><button class="pr-btn primary" type="submit">Save changes</button></div></form></section>`;document.body.append(modal);modal.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>modal.remove());modal.querySelector("form").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget),button=e.currentTarget.querySelector("button[type=submit]"),status=modal.querySelector("[data-edit-status]");button.disabled=true;status.textContent="Saving changes...";const changes={site_id:String(fd.get("site_id")||"")||null,plant_type:String(fd.get("plant_type")),make_model:String(fd.get("make_model")||"").trim(),serial_number:String(fd.get("serial_number")||"").trim()||null,fleet_number:String(fd.get("fleet_number")||"").trim()||null,hirer:String(fd.get("hirer")||"").trim()||null};try{const {error}=await supabase.from("plants").update(changes).eq("id",asset.id);if(error)throw error;await loadAssets();modal.remove();renderRegister();}catch(error){status.textContent=`Could not update plant: ${error.message}`;button.disabled=false;}};}
+  function renderRegister(){const siteById=new Map(sites.map(s=>[s.id,s.site_name]));panel.innerHTML=`<div class="pr-toolbar"><h3 style="margin:0">Active plant assets</h3></div><div class="pr-filters" style="margin:12px 0"><label class="pr-filter">Filter by site<select id="pr-filter-site"><option value="">All sites</option>${sites.map(s=>`<option value="${esc(s.id)}">${esc(s.site_name)}</option>`).join("")}</select></label><label class="pr-filter">Ownership<select id="pr-filter-owner"><option value="">DGS and hired</option><option value="DGS">DGS-owned</option><option value="Hired">Hired</option></select></label><label class="pr-filter">Asset number<input id="pr-filter-asset" placeholder="Fleet / hire ref or serial number"></label></div><div id="pr-assets"></div><p class="pr-note">Archiving removes an asset from active plant selection for new inspections. Existing inspection records are retained.</p>`;const draw=()=>{const site=panel.querySelector("#pr-filter-site").value,owner=panel.querySelector("#pr-filter-owner").value,term=panel.querySelector("#pr-filter-asset").value.trim().toLowerCase();const rows=assets.filter(a=>(!site||a.site_id===site)&&(!owner||a.asset_type===owner)&&(!term||`${a.fleet_number||""} ${a.serial_number||""}`.toLowerCase().includes(term)));panel.querySelector("#pr-assets").innerHTML=rows.length?`<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Ownership</th><th>Hirer</th><th>Plant type</th><th>Make / Model</th><th>Serial number</th><th>Fleet / Hire ref</th><th>Current site</th>${canEdit?"<th>Action</th>":""}</tr></thead><tbody>${rows.map(a=>`<tr><td>${a.asset_type==="DGS"?"DGS-owned":"Hired"}</td><td>${esc(a.hirer||"—")}</td><td>${esc(a.plant_type)}</td><td>${esc(a.make_model)}</td><td>${esc(a.serial_number||"—")}</td><td>${esc(a.fleet_number||"—")}</td><td>${esc(siteById.get(a.site_id)||"Unassigned")}</td>${canEdit?`<td><button type="button" class="pr-btn" data-edit="${esc(a.id)}">Edit</button></td>`:""}</tr>`).join("")}</tbody></table></div>`:'<div class="pr-empty">No plant assets match these filters.</div>';panel.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{const a=assets.find(x=>x.id===b.dataset.edit);if(a)openEdit(a);});};["#pr-filter-site","#pr-filter-owner"].forEach(sel=>panel.querySelector(sel).onchange=draw);panel.querySelector("#pr-filter-asset").oninput=draw;draw();}
+  function renderPanel(){if(activeTab==="register")return renderRegister();if(activeTab==="DGS"&&!canManageDgs){activeTab="Hired";return renderPanel();}renderForm(activeTab);}
+  async function init(){panel.textContent="Loading sites and plant assets...";try{await Promise.all([loadSites(),loadAssets()]);renderPanel();}catch(error){panel.innerHTML=`<p class="pr-status" role="alert">Could not load the plant register: ${esc(error.message)}</p>`;}}
+  init();return{refresh:async()=>{await loadAssets();renderPanel();},destroy:()=>{root.innerHTML="";}};
 }

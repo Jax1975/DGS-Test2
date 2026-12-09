@@ -17,9 +17,20 @@ export function mountPlantChecks(target, options = {}) {
   data.photos ||= {};
   data.defects ||= [];
   const types = Object.keys(PLANT_SPECIFIC_CHECKS);
-  const today = new Date();
-  const date = today.toISOString().slice(0,10);
-  const time = today.toTimeString().slice(0,5);
+  const localStamp = (d = new Date()) => ({
+    date: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`,
+    time: `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`
+  });
+  const toLocalDateTime = value => {
+    if (!value) return "";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value).slice(0,16);
+    const stamp = localStamp(d);
+    return `${stamp.date}T${stamp.time}`;
+  };
+  const initialStamp = localStamp();
+  const date = initialStamp.date;
+  const time = initialStamp.time;
 
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
@@ -75,7 +86,7 @@ export function mountPlantChecks(target, options = {}) {
               ${statusOptions.map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
             </select></label>
             <label>Supervisor / authorised person<input name="signoffSupervisor" list="pc-supervisor-options" value="${esc(data.details.signoffSupervisor||"")}" placeholder="Search supervisor or manager..." autocomplete="off"><datalist id="pc-supervisor-options">${(options.supervisors||[]).map(person=>`<option value="${esc(person.name)}" label="${esc(person.role)}${person.email?` · ${esc(person.email)}`:""}" data-user-id="${esc(person.id)}"></option>`).join("")}</datalist></label>
-            ${field("Supervisor date / time","supervisorDateTime",data.details.supervisorDateTime,"datetime-local")}
+            ${field("Supervisor date / time","supervisorDateTime",toLocalDateTime(data.details.supervisorDateTime),"datetime-local" ) .replace("<input", "<input readonly") }
           </div>
           <p class="pc-declaration">Operator declaration: I have completed the applicable checks and reported all defects.</p>
         </section>
@@ -118,7 +129,6 @@ export function mountPlantChecks(target, options = {}) {
   function renderSpecific() {
     const type = form.elements.plantType.value;
     specificHost.innerHTML = renderCheck("specific", PLANT_SPECIFIC_CHECKS[type] || "Plant-specific check", data.checks.specific, data.comments.specific);
-    bindChecks();
   }
   function bindChecks() {
     root.querySelectorAll(".pc-check input[type=radio]").forEach(input=>{
@@ -137,12 +147,20 @@ export function mountPlantChecks(target, options = {}) {
     });
     root.querySelectorAll("[data-comment]").forEach(el=>el.addEventListener("input",()=>{data.comments[el.dataset.comment]=el.value;syncAutoDefects();renderDefects()}));
     root.querySelectorAll("[data-photos]").forEach(el=>el.addEventListener("change",async()=>{
+      if (el.dataset.processing === "true") return;
+      el.dataset.processing = "true";
+      el.disabled = true;
       const key=el.dataset.photos; data.photos[key] ||= [];
-      for(const file of el.files) {
-        if(!file.type.startsWith("image/")) continue;
-        const src=await compress(file); if(src)data.photos[key].push(src);
+      try {
+        for(const file of Array.from(el.files || [])) {
+          if(!file.type.startsWith("image/")) continue;
+          const src=await compress(file);
+          // A photo may be surfaced by both camera and gallery controls; do not store identical data twice.
+          if(src && !data.photos[key].includes(src)) data.photos[key].push(src);
+        }
+      } finally {
+        renderChecks();
       }
-      renderChecks();
     }));
   }
   function compress(file) {
@@ -202,7 +220,12 @@ export function mountPlantChecks(target, options = {}) {
   });
   root.querySelector('[data-action="cancel"]').addEventListener("click",()=>options.onCancel?.());
   form.addEventListener("submit",event=>{
-    event.preventDefault();readFields();syncAutoDefects();
+    event.preventDefault();
+    // Stamp the actual completion time, rather than the time the form was first opened.
+    const completedAt = localStamp();
+    form.elements.date.value = completedAt.date;
+    form.elements.time.value = completedAt.time;
+    readFields();syncAutoDefects();
     const missing=UNIVERSAL_CHECKS.findIndex((_,i)=>!["OK","Defect"].includes(data.checks["u"+i]));
     if(missing!==-1){root.querySelector(".pc-validation").textContent=`Please complete universal check ${missing+1}.`;root.querySelector(`[data-check="u${missing}"]`)?.scrollIntoView({behavior:"smooth",block:"center"});return;}
     if(!["OK","Defect"].includes(data.checks.specific)){root.querySelector(".pc-validation").textContent="Please complete the plant-specific check using OK or Defect.";return;}
