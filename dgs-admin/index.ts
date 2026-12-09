@@ -221,7 +221,14 @@ Deno.serve(async req => {
       }
       if (current.supervisorSignoffStatus !== "pending") return json({ error: "This inspection is not awaiting your sign-off" }, 409);
       const signedAt = new Date().toISOString();
-      const updatedData = { ...current, supervisorSignoffStatus: "completed", supervisorSignedAt: signedAt, supervisorSignedBy: caller.id, supervisorSignoffName: signerName };
+      const updatedData = {
+        ...current,
+        details: { ...(current.details || {}), supervisorDateTime: signedAt },
+        supervisorSignoffStatus: "completed",
+        supervisorSignedAt: signedAt,
+        supervisorSignedBy: caller.id,
+        supervisorSignoffName: signerName
+      };
       const { error: updateError } = await admin.from("dgs_inspections").update({ inspection_data: updatedData }).eq("id", inspectionId);
       if (updateError) throw updateError;
       const { error: completeError } = await admin.from("dgs_tasks").update({ status: "completed" }).eq("id", taskId).eq("assigned_to", caller.id);
