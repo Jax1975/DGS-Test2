@@ -77,11 +77,11 @@ export function mountPlantChecks(target, options = {}) {
               ${statusOptions.map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
             </select></label>
             ${field("Operator name","signoffOperator",data.details.operator,"text",true)}
-            ${field("Supervisor / authorised person","signoffSupervisor",data.details.signoffSupervisor)}
+            <label>Supervisor / authorised person
+              <input name="signoffSupervisor" id="pc-supervisor-search" list="pc-supervisor-options" value="${esc(data.details.signoffSupervisor||"")}" placeholder="Search Supervisor, Manager or Plant users..." autocomplete="off" required>
+              <datalist id="pc-supervisor-options">${(options.supervisors||[]).map(u=>`<option value="${esc(u.name)}" label="${esc(u.role)}${u.email?` · ${esc(u.email)}`:""}"></option>`).join("")}</datalist>
+            </label>
             ${field("Supervisor date / time","supervisorDateTime",data.details.supervisorDateTime,"datetime-local")}
-            ${field("Repair released by","releasedBy",data.repair?.releasedBy)}
-            ${field("Repair close-out date / time","repairDateTime",data.repair?.dateTime,"datetime-local")}
-            <label>Repair status<select name="repairStatus"><option value="">Select...</option><option ${data.repair?.status==="Repair outstanding"?"selected":""}>Repair outstanding</option><option ${data.repair?.status==="Repair Complete"?"selected":""}>Repair Complete</option></select></label>
           </div>
           <p class="pc-declaration">Operator declaration: I have completed the applicable checks and reported all defects.</p>
         </section>
@@ -209,12 +209,17 @@ export function mountPlantChecks(target, options = {}) {
   function readFields() {
     const fd=new FormData(form);
     data.date=fd.get("date");data.time=fd.get("time");
-    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),signoffSupervisor:fd.get("signoffSupervisor"),supervisorDateTime:fd.get("supervisorDateTime")};
+    const selectedSupervisor=(options.supervisors||[]).find(u=>u.name===String(fd.get("signoffSupervisor")||"").trim());
+    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),signoffSupervisor:selectedSupervisor?.name||String(fd.get("signoffSupervisor")||"").trim(),signoffSupervisorId:selectedSupervisor?.id||"",signoffSupervisorRole:selectedSupervisor?.role||"",supervisorDateTime:fd.get("supervisorDateTime")};
     data.status=fd.get("status");
-    data.repair={releasedBy:fd.get("releasedBy"),dateTime:fd.get("repairDateTime"),status:fd.get("repairStatus")};
+    data.repair={};
   }
   renderChecks(); renderDefects();
   form.elements.status.addEventListener("change",()=>form.elements.status.classList.toggle("pc-required-missing", !form.elements.status.value));
+  root.querySelector("#pc-supervisor-search")?.addEventListener("input",e=>{
+    const ok=(options.supervisors||[]).some(u=>u.name===e.target.value.trim());
+    e.target.classList.toggle("pc-required-missing",!ok);
+  });
   form.elements.plantType.addEventListener("change",renderSpecific);
   root.querySelector("#pc-add-defect").addEventListener("click",()=>{
     data.defects.push({reference:data.defects.length+1,observation:"",action:"",reportedTo:"",targetDate:"",closedBy:""});
@@ -222,7 +227,13 @@ export function mountPlantChecks(target, options = {}) {
   });
   root.querySelector('[data-action="cancel"]').addEventListener("click",()=>options.onCancel?.());
   form.addEventListener("submit",event=>{
-    event.preventDefault();readFields();syncAutoDefects();
+    event.preventDefault();
+    const supervisorValue=String(new FormData(form).get("signoffSupervisor")||"").trim();
+    const selectedSupervisor=(options.supervisors||[]).find(u=>u.name===supervisorValue);
+    const supervisorInput=root.querySelector("#pc-supervisor-search");
+    if(!selectedSupervisor){supervisorInput?.classList.add("pc-required-missing");root.querySelector(".pc-validation").textContent="Select a Supervisor, Manager or Plant user from the suggestions.";supervisorInput?.focus();return;}
+    supervisorInput?.classList.remove("pc-required-missing");
+    readFields();syncAutoDefects();
     root.querySelectorAll(".pc-check").forEach(article=>article.classList.toggle("pc-required-missing", !data.checks[article.dataset.check]));
     root.querySelectorAll("[data-comment]").forEach(el=>el.classList.toggle("pc-required-missing", el.required && !String(el.value||"").trim()));
     form.elements.status.classList.toggle("pc-required-missing", !form.elements.status.value);
