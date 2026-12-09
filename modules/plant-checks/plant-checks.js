@@ -59,7 +59,7 @@ export function mountPlantChecks(target, options = {}) {
             ${field("Make / Model","make",data.details.make)}
             ${field("Asset / Fleet No.","fleetNumber",data.details.fleetNumber)}
             ${field("Registration / Serial No.","serial",data.details.serial)}
-            ${field("Engine hours / Odometer","hours",data.details.hours)}
+            ${field("Engine hours / Odometer","hours",data.details.hours).replace("<input", "<input required") }
             ${field("Operator","operator",data.details.operator || options.operatorName || "")}
           </div>
         </section>
@@ -209,11 +209,30 @@ export function mountPlantChecks(target, options = {}) {
     data.date=fd.get("date");data.time=fd.get("time");
     const selectedSupervisorName=String(fd.get("signoffSupervisor")||"").trim();
     const selectedSupervisor=(options.supervisors||[]).find(person=>String(person.name||"").trim().toLowerCase()===selectedSupervisorName.toLowerCase());
-    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),signoffSupervisor:selectedSupervisor?.name||selectedSupervisorName,signoffSupervisorId:selectedSupervisor?.id||data.details.signoffSupervisorId||"",supervisorDateTime:fd.get("supervisorDateTime")};
+    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),signoffSupervisor:selectedSupervisor?.name||selectedSupervisorName,signoffSupervisorId:selectedSupervisor?.id||"",supervisorDateTime:fd.get("supervisorDateTime")};
     data.status=fd.get("status");
   }
   renderChecks(); renderDefects();
   form.elements.plantType.addEventListener("change",renderSpecific);
+  // Stamp the supervisor date/time as soon as a valid supervisor is selected.
+  const supervisorInput = form.elements.signoffSupervisor;
+  const supervisorDateTimeInput = form.elements.supervisorDateTime;
+  const stampSupervisorSelection = () => {
+    const name = String(supervisorInput.value || "").trim();
+    const selected = (options.supervisors || []).find(person => String(person.name || "").trim().toLowerCase() === name.toLowerCase());
+    if (selected) {
+      data.details.signoffSupervisor = selected.name;
+      data.details.signoffSupervisorId = selected.id;
+      const stamp = localStamp();
+      supervisorDateTimeInput.value = `${stamp.date}T${stamp.time}`;
+    } else if (!name) {
+      data.details.signoffSupervisor = "";
+      data.details.signoffSupervisorId = "";
+      supervisorDateTimeInput.value = "";
+    }
+  };
+  supervisorInput.addEventListener("input", stampSupervisorSelection);
+  supervisorInput.addEventListener("change", stampSupervisorSelection);
   root.querySelector("#pc-add-defect").addEventListener("click",()=>{
     data.defects.push({reference:data.defects.length+1,observation:""});
     renderDefects();
@@ -229,7 +248,7 @@ export function mountPlantChecks(target, options = {}) {
     const missing=UNIVERSAL_CHECKS.findIndex((_,i)=>!["OK","Defect"].includes(data.checks["u"+i]));
     if(missing!==-1){root.querySelector(".pc-validation").textContent=`Please complete universal check ${missing+1}.`;root.querySelector(`[data-check="u${missing}"]`)?.scrollIntoView({behavior:"smooth",block:"center"});return;}
     if(!["OK","Defect"].includes(data.checks.specific)){root.querySelector(".pc-validation").textContent="Please complete the plant-specific check using OK or Defect.";return;}
-    if(!data.details.operator?.trim() || !data.status){root.querySelector(".pc-validation").textContent="Operator name and plant status are required.";return;}
+    if(!data.details.operator?.trim() || !data.details.hours?.trim() || !data.status){root.querySelector(".pc-validation").textContent="Operator name, engine hours / odometer and plant status are required."; if(!data.details.hours?.trim()) form.elements.hours.focus(); return;}
     if((options.supervisors||[]).length && !data.details.signoffSupervisorId){root.querySelector(".pc-validation").textContent="Select a supervisor or manager from the search suggestions.";return;}
     root.querySelector(".pc-validation").textContent="";
     options.onSave?.(structuredClone(data));
