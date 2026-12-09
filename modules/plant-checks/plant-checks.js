@@ -209,7 +209,7 @@ export function mountPlantChecks(target, options = {}) {
   function readFields() {
     const fd=new FormData(form);
     data.date=fd.get("date");data.time=fd.get("time");
-    const selectedSupervisor=(options.supervisors||[]).find(u=>u.name===String(fd.get("signoffSupervisor")||"").trim());
+    const selectedSupervisor=(options.supervisors||[]).find(u=>u.name.trim().toLowerCase()===String(fd.get("signoffSupervisor")||"").trim().toLowerCase());
     data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),signoffSupervisor:selectedSupervisor?.name||String(fd.get("signoffSupervisor")||"").trim(),signoffSupervisorId:selectedSupervisor?.id||"",signoffSupervisorRole:selectedSupervisor?.role||"",supervisorDateTime:fd.get("supervisorDateTime")};
     data.status=fd.get("status");
     data.repair={};
@@ -217,7 +217,7 @@ export function mountPlantChecks(target, options = {}) {
   renderChecks(); renderDefects();
   form.elements.status.addEventListener("change",()=>form.elements.status.classList.toggle("pc-required-missing", !form.elements.status.value));
   root.querySelector("#pc-supervisor-search")?.addEventListener("input",e=>{
-    const ok=(options.supervisors||[]).some(u=>u.name===e.target.value.trim());
+    const ok=(options.supervisors||[]).some(u=>u.name.trim().toLowerCase()===e.target.value.trim().toLowerCase());
     e.target.classList.toggle("pc-required-missing",!ok);
   });
   form.elements.plantType.addEventListener("change",renderSpecific);
@@ -229,7 +229,7 @@ export function mountPlantChecks(target, options = {}) {
   form.addEventListener("submit",event=>{
     event.preventDefault();
     const supervisorValue=String(new FormData(form).get("signoffSupervisor")||"").trim();
-    const selectedSupervisor=(options.supervisors||[]).find(u=>u.name===supervisorValue);
+    const selectedSupervisor=(options.supervisors||[]).find(u=>u.name.trim().toLowerCase()===supervisorValue.toLowerCase());
     const supervisorInput=root.querySelector("#pc-supervisor-search");
     if(!selectedSupervisor){supervisorInput?.classList.add("pc-required-missing");root.querySelector(".pc-validation").textContent="Select a Supervisor, Manager or Plant user from the suggestions.";supervisorInput?.focus();return;}
     supervisorInput?.classList.remove("pc-required-missing");
