@@ -49,7 +49,7 @@ export function mountPlantChecks(target, options = {}) {
             ${field("Asset / Fleet No.","fleetNumber",data.details.fleetNumber)}
             ${field("Registration / Serial No.","serial",data.details.serial)}
             ${field("Engine hours / Odometer","hours",data.details.hours)}
-            ${field("Operator","operator",data.details.operator)}
+            ${field("Operator","operator",data.details.operator || options.operatorName || "")}
             ${field("Supervisor","supervisor",data.details.supervisor)}
           </div>
         </section>
@@ -76,7 +76,7 @@ export function mountPlantChecks(target, options = {}) {
               ${statusOptions.map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
             </select></label>
             ${field("Operator name","signoffOperator",data.details.operator)}
-            ${field("Supervisor / authorised person","signoffSupervisor",data.details.signoffSupervisor)}
+            <label>Supervisor / authorised person<input name="signoffSupervisor" list="pc-supervisor-options" value="${esc(data.details.signoffSupervisor||"")}" placeholder="Search supervisor or manager..." autocomplete="off"><datalist id="pc-supervisor-options">${(options.supervisors||[]).map(person=>`<option value="${esc(person.name)}" label="${esc(person.role)}${person.email?` · ${esc(person.email)}`:""}" data-user-id="${esc(person.id)}"></option>`).join("")}</datalist></label>
             ${field("Supervisor date / time","supervisorDateTime",data.details.supervisorDateTime,"datetime-local")}
             ${field("Repair released by","releasedBy",data.repair?.releasedBy)}
             ${field("Repair close-out date / time","repairDateTime",data.repair?.dateTime,"datetime-local")}
@@ -195,7 +195,9 @@ export function mountPlantChecks(target, options = {}) {
   function readFields() {
     const fd=new FormData(form);
     data.date=fd.get("date");data.time=fd.get("time");
-    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),supervisor:fd.get("supervisor"),signoffSupervisor:fd.get("signoffSupervisor"),supervisorDateTime:fd.get("supervisorDateTime")};
+    const selectedSupervisorName=String(fd.get("signoffSupervisor")||"").trim();
+    const selectedSupervisor=(options.supervisors||[]).find(person=>String(person.name||"").trim().toLowerCase()===selectedSupervisorName.toLowerCase());
+    data.details={...data.details,site:fd.get("site"),plantType:fd.get("plantType"),make:fd.get("make"),fleetNumber:fd.get("fleetNumber"),serial:fd.get("serial"),hours:fd.get("hours"),operator:fd.get("operator"),supervisor:fd.get("supervisor"),signoffSupervisor:selectedSupervisor?.name||selectedSupervisorName,signoffSupervisorId:selectedSupervisor?.id||data.details.signoffSupervisorId||"",supervisorDateTime:fd.get("supervisorDateTime")};
     data.status=fd.get("status");
     data.repair={releasedBy:fd.get("releasedBy"),dateTime:fd.get("repairDateTime"),status:fd.get("repairStatus")};
   }
@@ -212,6 +214,7 @@ export function mountPlantChecks(target, options = {}) {
     if(missing!==-1){root.querySelector(".pc-validation").textContent=`Please complete universal check ${missing+1}.`;root.querySelector(`[data-check="u${missing}"]`)?.scrollIntoView({behavior:"smooth",block:"center"});return;}
     if(!data.checks.specific){root.querySelector(".pc-validation").textContent="Please complete the plant-specific check.";return;}
     if(!data.details.operator?.trim() || !data.status){root.querySelector(".pc-validation").textContent="Operator name and plant status are required.";return;}
+    if((options.supervisors||[]).length && !data.details.signoffSupervisorId){root.querySelector(".pc-validation").textContent="Select a supervisor or manager from the search suggestions.";return;}
     root.querySelector(".pc-validation").textContent="";
     options.onSave?.(structuredClone(data));
   });
