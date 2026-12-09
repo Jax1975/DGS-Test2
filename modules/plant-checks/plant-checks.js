@@ -54,7 +54,7 @@ export function mountPlantChecks(target, options = {}) {
         </section>
         <section class="pc-card">
           <h2>Universal pre-use inspection</h2>
-          <p class="pc-help">Every item must be marked OK, Defect or N/A. Add comments and photos when a defect is recorded.</p>
+          <p class="pc-help">Every item must be marked OK or Defect. Add comments and photos when a defect is recorded.</p>
           <div class="pc-check-list" id="pc-universal"></div>
         </section>
         <section class="pc-card">
@@ -100,12 +100,12 @@ export function mountPlantChecks(target, options = {}) {
     return `<article class="pc-check" data-check="${esc(key)}">
       <div class="pc-check-title"><span>${key==="specific"?"P":Number(key.slice(1))+1}</span><strong>${esc(text)}</strong></div>
       <div class="pc-choice-row">
-        ${["OK","Defect","N/A"].map(v=>`<label class="pc-choice ${value===v?"is-"+(v==="N/A"?"na":v.toLowerCase()):""}">
+        ${["OK","Defect"].map(v=>`<label class="pc-choice ${value===v?"is-"+v.toLowerCase():""}">
           <input type="radio" name="result-${esc(key)}" value="${v}" ${value===v?"checked":""} required><span>${v}</span></label>`).join("")}
       </div>
       <div class="pc-defect-extra" ${value==="Defect"?"":"hidden"}>
         <label>Comments / defect reference<textarea data-comment="${esc(key)}">${esc(comment)}</textarea></label>
-        <label class="pc-file-label">Add defect photos<input type="file" accept="image/*" capture="environment" multiple data-photos="${esc(key)}"></label>
+        <div class="pc-photo-actions"><label class="pc-file-label">Take photo<input type="file" accept="image/*" capture="environment" data-photos="${esc(key)}" data-photo-source="camera"></label><label class="pc-file-label">Choose photos<input type="file" accept="image/*" multiple data-photos="${esc(key)}" data-photo-source="gallery"></label></div>
         <div class="pc-photo-list">${photos.map((src,i)=>`<img src="${src}" alt="Defect photo ${i+1}">`).join("")}</div>
       </div>
     </article>`;
@@ -130,7 +130,6 @@ export function mountPlantChecks(target, options = {}) {
         article.querySelectorAll(".pc-choice").forEach(label=>{
           label.classList.toggle("is-ok",label.querySelector("input").value==="OK" && label.querySelector("input").checked);
           label.classList.toggle("is-defect",label.querySelector("input").value==="Defect" && label.querySelector("input").checked);
-          label.classList.toggle("is-na",label.querySelector("input").value==="N/A" && label.querySelector("input").checked);
         });
         if(input.value!=="Defect"){data.comments[key]="";data.photos[key]=[];article.querySelector("textarea")?.replaceChildren();}
         syncAutoDefects(); renderDefects();
@@ -204,9 +203,9 @@ export function mountPlantChecks(target, options = {}) {
   root.querySelector('[data-action="cancel"]').addEventListener("click",()=>options.onCancel?.());
   form.addEventListener("submit",event=>{
     event.preventDefault();readFields();syncAutoDefects();
-    const missing=UNIVERSAL_CHECKS.findIndex((_,i)=>!data.checks["u"+i]);
+    const missing=UNIVERSAL_CHECKS.findIndex((_,i)=>!["OK","Defect"].includes(data.checks["u"+i]));
     if(missing!==-1){root.querySelector(".pc-validation").textContent=`Please complete universal check ${missing+1}.`;root.querySelector(`[data-check="u${missing}"]`)?.scrollIntoView({behavior:"smooth",block:"center"});return;}
-    if(!data.checks.specific){root.querySelector(".pc-validation").textContent="Please complete the plant-specific check.";return;}
+    if(!["OK","Defect"].includes(data.checks.specific)){root.querySelector(".pc-validation").textContent="Please complete the plant-specific check using OK or Defect.";return;}
     if(!data.details.operator?.trim() || !data.status){root.querySelector(".pc-validation").textContent="Operator name and plant status are required.";return;}
     if((options.supervisors||[]).length && !data.details.signoffSupervisorId){root.querySelector(".pc-validation").textContent="Select a supervisor or manager from the search suggestions.";return;}
     root.querySelector(".pc-validation").textContent="";
