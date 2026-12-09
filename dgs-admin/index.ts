@@ -85,7 +85,19 @@ Deno.serve(async req => {
         .gte("inspection_date", from).lte("inspection_date", to)
         .order("created_at", { ascending: false }).limit(1000);
       if (error) throw error;
-      return json({ success: true, inspections: records || [] });
+      const taskIds = (records || []).map(record => record.inspection_data?.supervisorTaskId).filter(Boolean);
+      let taskById = new Map();
+      if (taskIds.length) {
+        const { data: tasks, error: tasksError } = await admin.from("dgs_tasks")
+          .select("id,assigned_to,status,title").in("id", taskIds);
+        if (tasksError) throw tasksError;
+        taskById = new Map((tasks || []).map(task => [task.id, task]));
+      }
+      const inspections = (records || []).map(record => ({
+        ...record,
+        supervisor_task: taskById.get(record.inspection_data?.supervisorTaskId) || null
+      }));
+      return json({ success: true, inspections });
     }
 
     if (action === "update_plant_inspection") {
