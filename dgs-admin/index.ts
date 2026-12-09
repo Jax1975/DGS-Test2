@@ -28,7 +28,8 @@ Deno.serve(async req => {
     const action = body.action;
     const targetId = body.user_id;
     const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "get_toolbox_session_attendees", "cancel_toolbox_session", "signoff_toolbox_session", "search_toolbox_users", "get_toolbox_pdf_assets", "create_one_off_toolbox_session", "acknowledge_handbook"];
-    const plantCheckUserActions = ["list_plant_supervisors", "create_plant_inspection_signoff", "list_my_plant_signoffs", "signoff_plant_inspection"];
+    const plantCheckUserActions = ["list_plant_supervisors", "list_plant_inspections", "update_plant_inspection", "create_plant_inspection_signoff", "list_my_plant_signoffs", "signoff_plant_inspection"];
+    const canEditPlantInspections = ["Super Admin", "Admin", "Plant", "Manager", "Supervisor"].includes(actor.role);
     const toolboxAdminActions = ["list_tbt_sites", "create_tbt_site", "create_toolbox_talk", "update_toolbox_talk", "archive_toolbox_talk", "assign_toolbox_talk", "remove_toolbox_assignment"];
     const isToolboxAdmin = ["Super Admin", "Admin", "Health & Safety"].includes(actor.role);
     if (!toolboxUserActions.includes(action) && !toolboxAdminActions.includes(action) && !plantCheckUserActions.includes(action) && !isToolboxAdmin) {
@@ -63,6 +64,54 @@ Deno.serve(async req => {
       const userAllowed = new Map((userRows || []).map(row => [row.user_id, row.allowed]));
       const supervisorsWithAccess = candidates.filter(u => String(u.full_name || "").trim() && (userAllowed.has(u.id) ? userAllowed.get(u.id) : roleAllowed.get(u.role) === true));
       return json({ success: true, supervisors: supervisorsWithAccess.map(u => ({ id: u.id, name: u.full_name, email: u.email || "", role: u.role })) });
+    }
+
+    if (action === "list_plant_inspections") {
+      const [{ data: roleAccess, error: roleAccessError }, { data: userAccess, error: userAccessError }] = await Promise.all([
+        admin.from("dgs_role_permissions").select("allowed").eq("role", actor.role).eq("app_key", "plant_checks").maybeSingle(),
+        admin.from("dgs_user_permissions").select("allowed").eq("user_id", caller.id).eq("app_key", "plant_checks").maybeSingle()
+      ]);
+      if (roleAccessError) throw roleAccessError;
+      if (userAccessError) throw userAccessError;
+      const hasPlantAccess = userAccess?.allowed ?? roleAccess?.allowed ?? false;
+      if (!hasPlantAccess) return json({ error: "You do not have access to PUWER Plant Checks" }, 403);
+      const from = String(body.from || "");
+      const to = String(body.to || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
+        return json({ error: "A valid inspection date range is required" }, 400);
+      }
+      const { data: records, error } = await admin.from("dgs_inspections")
+        .select("id,user_id,plant_id,site_id,inspection_date,inspection_data,created_at")
+        .gte("inspection_date", from).lte("inspection_date", to)
+        .order("created_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return json({ success: true, inspections: records || [] });
+    }
+
+    if (action === "update_plant_inspection") {
+      if (!canEditPlantInspections) return json({ error: "You are not authorised to edit PUWER inspections" }, 403);
+      const [{ data: roleAccess, error: roleAccessError }, { data: userAccess, error: userAccessError }] = await Promise.all([
+        admin.from("dgs_role_permissions").select("allowed").eq("role", actor.role).eq("app_key", "plant_checks").maybeSingle(),
+        admin.from("dgs_user_permissions").select("allowed").eq("user_id", caller.id).eq("app_key", "plant_checks").maybeSingle()
+      ]);
+      if (roleAccessError) throw roleAccessError;
+      if (userAccessError) throw userAccessError;
+      if (!(userAccess?.allowed ?? roleAccess?.allowed ?? false)) return json({ error: "You do not have access to PUWER Plant Checks" }, 403);
+      const inspectionId = String(body.inspection_id || "");
+      const incoming = body.inspection_data;
+      if (!inspectionId || !incoming || typeof incoming !== "object" || Array.isArray(incoming)) return json({ error: "A valid inspection record and inspection data are required" }, 400);
+      const { data: existing, error: existingError } = await admin.from("dgs_inspections")
+        .select("id,inspection_data").eq("id", inspectionId).single();
+      if (existingError) throw existingError;
+      const existingData = existing.inspection_data || {};
+      const protectedKeys = ["supervisorSignoffStatus", "supervisorTaskId", "supervisorAssignedAt", "supervisorSignedAt", "supervisorSignedBy", "supervisorSignoffName"];
+      const updatedData = { ...incoming, lastEditedAt: new Date().toISOString(), lastEditedBy: caller.id };
+      for (const key of protectedKeys) if (existingData[key] !== undefined) updatedData[key] = existingData[key];
+      if (existingData.details?.plantId) updatedData.details = { ...(updatedData.details || {}), plantId: existingData.details.plantId };
+      if (existingData.details?.siteId) updatedData.details = { ...(updatedData.details || {}), siteId: existingData.details.siteId };
+      const { error: updateError } = await admin.from("dgs_inspections").update({ inspection_data: updatedData }).eq("id", inspectionId);
+      if (updateError) throw updateError;
+      return json({ success: true, inspection_id: inspectionId });
     }
 
     if (action === "create_plant_inspection_signoff") {
