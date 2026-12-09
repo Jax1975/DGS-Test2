@@ -44,6 +44,32 @@ export function mountPlantChecks(target, options = {}) {
 
   root.innerHTML = `
     <section class="pc-module">
+      <style>
+        .pc-module .pc-required-label > input,
+        .pc-module .pc-required-label > select,
+        .pc-module .pc-required-label > textarea,
+        .pc-module .pc-required-control {
+          border: 1px solid #c62828 !important;
+          background-color: #fff7f7;
+        }
+        .pc-module .pc-required-label.pc-complete > input,
+        .pc-module .pc-required-label.pc-complete > select,
+        .pc-module .pc-required-label.pc-complete > textarea,
+        .pc-module .pc-required-control.pc-complete {
+          border-color: #23834b !important;
+          background-color: #fff;
+        }
+        .pc-module .pc-choice.pc-incomplete {
+          outline: 1px solid #c62828;
+          border-radius: 6px;
+          background: #fff1f1;
+        }
+        .pc-module .pc-required-hint {
+          color: #b42318;
+          font-size: 12px;
+          margin-top: 3px;
+        }
+      </style>
       <header class="pc-heading">
         <div><p class="pc-eyebrow">DAILY PRE-USE INSPECTION</p><h1>PUWER Plant Check</h1>
         <p class="pc-intro">Complete before first use each shift and after any change of operator, attachment, location or condition.</p></div>
@@ -103,6 +129,51 @@ export function mountPlantChecks(target, options = {}) {
   const specificHost = root.querySelector("#pc-specific");
   const defectsHost = root.querySelector("#pc-defects");
 
+  function updateRequiredIndicators() {
+    const mark = (element, complete) => {
+      if (!element) return;
+      const label = element.closest("label");
+      if (label) {
+        label.classList.add("pc-required-label");
+        label.classList.toggle("pc-complete", !!complete);
+      } else {
+        element.classList.add("pc-required-control");
+        element.classList.toggle("pc-complete", !!complete);
+      }
+    };
+
+    mark(form.elements.operator, !!String(form.elements.operator?.value || "").trim());
+    mark(form.elements.hours, !!String(form.elements.hours?.value || "").trim());
+    mark(form.elements.status, !!String(form.elements.status?.value || "").trim());
+
+    const supervisorName = String(form.elements.signoffSupervisor?.value || "").trim();
+    const supervisorSelected = (options.supervisors || []).some(person =>
+      String(person.name || "").trim().toLowerCase() === supervisorName.toLowerCase()
+    );
+    if ((options.supervisors || []).length) mark(form.elements.signoffSupervisor, supervisorSelected);
+
+    root.querySelectorAll(".pc-check").forEach(article => {
+      const key = article.dataset.check;
+      const selected = ["OK", "Defect"].includes(data.checks[key]);
+      article.querySelectorAll(".pc-choice").forEach(choice => {
+        choice.classList.toggle("pc-incomplete", !selected);
+      });
+      const comment = article.querySelector("[data-comment]");
+      if (data.checks[key] === "Defect" && comment) {
+        mark(comment, !!String(comment.value || "").trim());
+      } else if (comment) {
+        const label = comment.closest("label");
+        label?.classList.remove("pc-required-label", "pc-complete");
+      }
+    });
+
+    defectsHost.querySelectorAll("[data-defect] input[name='observation']").forEach(input => {
+      const index = Number(input.closest("[data-defect]").dataset.defect);
+      const defect = data.defects[index];
+      mark(input, !!String(defect?.observation || "").trim());
+    });
+  }
+
   function field(label,name,value="",type="text") {
     return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}"></label>`;
   }
@@ -142,10 +213,10 @@ export function mountPlantChecks(target, options = {}) {
           label.classList.toggle("is-defect",label.querySelector("input").value==="Defect" && label.querySelector("input").checked);
         });
         if(input.value!=="Defect"){data.comments[key]="";data.photos[key]=[];article.querySelector("textarea")?.replaceChildren();}
-        syncAutoDefects(); renderDefects();
+        syncAutoDefects(); renderDefects(); updateRequiredIndicators();
       });
     });
-    root.querySelectorAll("[data-comment]").forEach(el=>el.addEventListener("input",()=>{data.comments[el.dataset.comment]=el.value;syncAutoDefects();renderDefects()}));
+    root.querySelectorAll("[data-comment]").forEach(el=>el.addEventListener("input",()=>{data.comments[el.dataset.comment]=el.value;syncAutoDefects();renderDefects();updateRequiredIndicators()}));
     root.querySelectorAll("[data-photos]").forEach(el=>el.addEventListener("change",async()=>{
       if (el.dataset.processing === "true") return;
       el.dataset.processing = "true";
@@ -202,7 +273,9 @@ export function mountPlantChecks(target, options = {}) {
       const d=data.defects[Number(input.closest("[data-defect]").dataset.defect)];
       const map={ref:"reference",observation:"observation"};
       d[map[input.name]]=input.value;
+      updateRequiredIndicators();
     }));
+    updateRequiredIndicators();
   }
   function readFields() {
     const fd=new FormData(form);
@@ -213,6 +286,9 @@ export function mountPlantChecks(target, options = {}) {
     data.status=fd.get("status");
   }
   renderChecks(); renderDefects();
+  updateRequiredIndicators();
+  form.addEventListener("input", updateRequiredIndicators);
+  form.addEventListener("change", updateRequiredIndicators);
   form.elements.plantType.addEventListener("change",renderSpecific);
   // Stamp the supervisor date/time as soon as a valid supervisor is selected.
   const supervisorInput = form.elements.signoffSupervisor;
@@ -248,6 +324,22 @@ export function mountPlantChecks(target, options = {}) {
     const missing=UNIVERSAL_CHECKS.findIndex((_,i)=>!["OK","Defect"].includes(data.checks["u"+i]));
     if(missing!==-1){root.querySelector(".pc-validation").textContent=`Please complete universal check ${missing+1}.`;root.querySelector(`[data-check="u${missing}"]`)?.scrollIntoView({behavior:"smooth",block:"center"});return;}
     if(!["OK","Defect"].includes(data.checks.specific)){root.querySelector(".pc-validation").textContent="Please complete the plant-specific check using OK or Defect.";return;}
+    const defectWithoutComment = [...UNIVERSAL_CHECKS.map((text,i)=>({key:"u"+i,label:`universal check ${i+1}`})),{key:"specific",label:"plant-specific check"}]
+      .find(item => data.checks[item.key] === "Defect" && !String(data.comments[item.key] || "").trim());
+    if (defectWithoutComment) {
+      root.querySelector(".pc-validation").textContent = `Please enter a comment for the defect recorded against the ${defectWithoutComment.label}.`;
+      root.querySelector(`[data-check="${defectWithoutComment.key}"] [data-comment]`)?.focus();
+      root.querySelector(`[data-check="${defectWithoutComment.key}"]`)?.scrollIntoView({behavior:"smooth",block:"center"});
+      updateRequiredIndicators();
+      return;
+    }
+    const blankManualDefect = (data.defects || []).find(d => !d.autoKey && !String(d.observation || "").trim());
+    if (blankManualDefect) {
+      root.querySelector(".pc-validation").textContent = "Please enter a defect / observation for every additional defect row.";
+      defectsHost.querySelector("[data-defect] input[name='observation']")?.focus();
+      updateRequiredIndicators();
+      return;
+    }
     if(!data.details.operator?.trim() || !data.details.hours?.trim() || !data.status){root.querySelector(".pc-validation").textContent="Operator name, engine hours / odometer and plant status are required."; if(!data.details.hours?.trim()) form.elements.hours.focus(); return;}
     if((options.supervisors||[]).length && !data.details.signoffSupervisorId){root.querySelector(".pc-validation").textContent="Select a supervisor or manager from the search suggestions.";return;}
     root.querySelector(".pc-validation").textContent="";
