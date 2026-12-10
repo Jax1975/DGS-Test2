@@ -1,0 +1,43 @@
+export const UNIVERSAL_CHECKS = [
+  "Operator’s manual, inspection records and required examination/certification available and in date",
+  "General condition; no visible structural damage, cracked welds, distortion, missing parts or loose fixings",
+  "Access steps, ladders, handrails, platforms and anti-slip surfaces secure and clean",
+  "Guards, covers, interlocks and safety devices fitted, secure and functional",
+  "Cab, ROPS/FOPS or operator station undamaged; doors, windows and mirrors serviceable",
+  "Seat and seat belt/restraint secure and operational",
+  "Visibility aids, cameras, wipers, washers and demisters operational",
+  "Horn, beacon, lights, indicators, reversing alarm and other warnings operational",
+  "Emergency stops, isolation devices, keys and security controls functional and identified",
+  "Tyres/wheels or tracks/rollers/sprockets in acceptable condition and correctly secured/tensioned",
+  "Steering, service brake, parking brake and travel controls function correctly",
+  "Engine, battery, exhaust and cooling system secure; no abnormal noise, smoke or overheating",
+  "Fuel, oil, coolant, hydraulic fluid and other levels acceptable",
+  "No fuel, oil, coolant, air, vacuum, slurry or hydraulic leaks",
+  "Hoses, pipes, cables, couplings, connectors and retaining devices undamaged and secure",
+  "Rated capacity, operating limits, decals and safety signs present and legible",
+  "Fire extinguisher, spill kit and first-response equipment present where required and serviceable",
+  "Safe start-up and function test completed; gauges and fault indicators normal"
+];
+
+export const PLANT_SPECIFIC_CHECKS = {
+  "Excavator": "Boom/dipper/bucket, slew area, slew lock, track condition, quick hitch and auxiliary lines",
+  "Dozer": "Blade, push arms, ripper, tracks, access/egress and reversing visibility",
+  "Piling rig": "Mast/leader, ropes/chains, winches, crowd system, stability/levelling, guards and emergency stops",
+  "Articulated dump truck (ADT)": "Articulation joint/lock, body and tailgate, hoist, tyres, brakes, steering and body-down indicator",
+  "Powder silo trailer": "Tank/body, legs, pressure relief, gauges, hoses/couplings, earthing, dust control and discharge valves",
+  "Silo": "Road-going chassis, tyres, wheels and wheel nuts, service/parking brakes, road lights and reflectors, landing legs and supports, tank integrity, pressure gauges and relief/venting devices, loading/discharge valves, delivery hoses/couplings/clamps, air lines, onboard engine and fuel/oil/coolant, compressor/blower, pressure build-up and controls, guards, emergency stop, dust containment and safe discharge area",
+  "Generator": "Electrical enclosure, outlets, leads, earthing arrangements, emergency stop, ventilation and fuel system",
+  "Pump": "Suction/discharge hoses, couplings, guards, priming, strainers, leaks and safe discharge route",
+  "Fuel tank / bowser": "Tank integrity, bunding, cap/vents, hose/nozzle, valves, labels, earthing and spill equipment",
+  "Vacuum tank": "Tank condition, vacuum/pressure controls, relief devices, hoses, closures, valves and contents identification",
+  "Tractor": "Three-point linkage, PTO guard, drawbar, hydraulics, tyres, brakes and road/field lighting",
+  "Roller": "Drum/tyres, scraper bars, vibration system, water spray, articulation and edge visibility",
+  "Telehandler": "Boom/forks, carriage and locking, load chart, rated capacity indicator/limiter, stabilisers and attachment recognition",
+  "ATV": "Tyres, steering, brakes, throttle return, guards, racks, lights and operator protection specified by manufacturer",
+  "Loading shovel": "Loader arms, bucket, linkage, articulation joint/lock, tyres and reversing aids",
+  "Crusher": "Feed hopper, guards, conveyors, pull wires/interlocks, emergency stops, blockages and dust suppression",
+  "Screener": "Decks, guards, conveyors, belts/rollers, emergency stops, access platforms and dust controls",
+  "Wirtgen / milling machine": "Milling drum and guards, conveyors, water spray, levelling sensors, emergency stops and edge protection",
+  "Tractor and spreader": "PTO/drive guards, hopper/body, spreader mechanism, calibration/controls, hydraulics and exclusion area",
+  "Tractor and Stehr dust free stabiliser": "PTO and drive guards, three-point linkage, hydraulic connections, stabiliser rotor and housing, dust-control system, hoses, spray nozzles, hopper, controls and exclusion area"
+};
