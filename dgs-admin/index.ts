@@ -28,7 +28,7 @@ Deno.serve(async req => {
     const action = body.action;
     const targetId = body.user_id;
     const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "get_toolbox_session_attendees", "cancel_toolbox_session", "signoff_toolbox_session", "search_toolbox_users", "get_toolbox_pdf_assets", "create_one_off_toolbox_session", "acknowledge_handbook"];
-    const plantCheckUserActions = ["list_plant_supervisors", "list_plant_inspections", "update_plant_inspection", "create_plant_inspection_signoff", "list_my_plant_signoffs", "signoff_plant_inspection"];
+    const plantCheckUserActions = ["list_plant_supervisors", "list_plant_inspections", "update_plant_inspection", "create_plant_inspection_signoff", "list_my_plant_signoffs", "signoff_plant_inspection", "notify_plant_isolation"];
     const canEditPlantInspections = ["Super Admin", "Admin", "Plant", "Manager", "Supervisor"].includes(actor.role);
     const toolboxAdminActions = ["list_tbt_sites", "create_tbt_site", "create_toolbox_talk", "update_toolbox_talk", "archive_toolbox_talk", "assign_toolbox_talk", "remove_toolbox_assignment"];
     const isToolboxAdmin = ["Super Admin", "Admin", "Health & Safety"].includes(actor.role);
@@ -124,6 +124,45 @@ Deno.serve(async req => {
       const { error: updateError } = await admin.from("dgs_inspections").update({ inspection_data: updatedData }).eq("id", inspectionId);
       if (updateError) throw updateError;
       return json({ success: true, inspection_id: inspectionId });
+    }
+
+    if (action === "notify_plant_isolation") {
+      const inspectionId = String(body.inspection_id || "");
+      if (!inspectionId) return json({ error: "Inspection ID is required" }, 400);
+      const { data: inspection, error: inspectionError } = await admin.from("dgs_inspections")
+        .select("id,site_id,inspection_date,inspection_data").eq("id", inspectionId).single();
+      if (inspectionError) throw inspectionError;
+      const data = inspection.inspection_data || {};
+      const outcome = [data.status, data.outcome, data.details?.status]
+        .filter((v: unknown) => v !== null && v !== undefined)
+        .map((v: unknown) => String(v).trim().toLowerCase()).join(" ");
+      if (!outcome.includes("do not use") && !outcome.includes("isolate")) {
+        return json({ success: true, notified: 0, skipped: "Outcome is not Do not use / isolate" });
+      }
+      const { data: plantUsers, error: usersError } = await admin.from("dgs_profiles")
+        .select("id").eq("role", "Plant").eq("status", "active").is("deleted_at", null);
+      if (usersError) throw usersError;
+      const recipientIds = (plantUsers || []).map((u: any) => u.id);
+      if (!recipientIds.length) return json({ success: true, notified: 0 });
+      const title = "PUWER DO NOT USE – plant isolated";
+      const { data: existing, error: existingError } = await admin.from("dgs_notifications")
+        .select("user_id").eq("related_id", inspectionId).eq("title", title).in("user_id", recipientIds);
+      if (existingError) throw existingError;
+      const already = new Set((existing || []).map((n: any) => n.user_id));
+      const details = data.details || {};
+      const plantLabel = [details.plantType, details.make, details.fleetNumber].filter(Boolean).join(" – ") || "Plant asset";
+      const rows = recipientIds.filter((id: string) => !already.has(id)).map((id: string) => ({
+        user_id: id,
+        title,
+        message: `${plantLabel} at ${details.site || "the recorded site"} was marked DO NOT USE / ISOLATE on ${inspection.inspection_date || data.date || "the inspection date"}. Open PUWER Plant Checks to review the inspection and isolation details.`,
+        app_key: "plant_checks",
+        related_id: inspectionId
+      }));
+      if (rows.length) {
+        const { error: insertError } = await admin.from("dgs_notifications").insert(rows);
+        if (insertError) throw insertError;
+      }
+      return json({ success: true, notified: rows.length });
     }
 
     if (action === "create_plant_inspection_signoff") {
