@@ -191,7 +191,7 @@ async function dashboard() {
   currentSection = "dashboard";
   const { data: tasks, error } = await supabase.from("dgs_tasks").select("id,title,description,due_date,status").eq("assigned_to", profile.id).order("created_at", { ascending: false });
   if (error && error.code !== "42P01") console.warn(error);
-  const { data: notices, error: noticeError } = await supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(8);
+  const { data: notices, error: noticeError } = await supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id,app_key").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(8);
   if (noticeError) console.warn(noticeError);
   const { data: handbookAssignments, error: handbookError } = await supabase.from("dgs_handbook_assignments")
     .select("id,revision_id,due_date,status,task_id").eq("user_id", profile.id).order("assigned_at", { ascending: false });
@@ -207,25 +207,24 @@ async function dashboard() {
  const outstandingHandbook = (handbookAssignments || []).filter(a => a.status !== "Completed" && !acknowledged.has(a.id));
 const handbookTaskCompleted = (tasks || []).some(t => /handbook/i.test(`${t.title} ${t.description || ""}`) && String(t.status || "").toLowerCase() === "completed");
 const visibleNotices = (notices || []).filter(n => !(/handbook/i.test(`${n.title} ${n.message}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
-const visibleTasks = (tasks || []).filter(t => {
-    const status = String(t.status || "").trim().toLowerCase();
-    const isPuwer = String(t.title || "").startsWith("PUWER sign-off:");
-    // PUWER sign-off tasks are actionable only while explicitly outstanding.
-    if (isPuwer && status !== "outstanding") return false;
-    if (status === "completed" || status === "complete" || status === "closed" || status === "done") return false;
-    return !(/handbook/i.test(`${t.title} ${t.description || ""}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted));
-  });
+const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${t.description || ""}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
   const { data: toolboxTasks, error: toolboxTaskError } = await supabase.from("dgs_toolbox_tbt_tasks").select("id,batch_id,status,created_at,dgs_toolbox_tbt_batches(site_name,due_date,toolbox_talk_id)").eq("user_id", profile.id).eq("status", "outstanding").order("created_at", { ascending: false });
   if (toolboxTaskError) console.warn("Toolbox task load:", toolboxTaskError.message);
   const outstandingToolboxTasks = toolboxTasks || [];
   const tiles = APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
-  shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div>${visibleNotices.length ? visibleNotices.map(n => { const handbookNotice = /handbook/i.test(`${n.title} ${n.message}`); return `<div class="task-row ${handbookNotice && !n.read_at ? "action-required-row" : ""}"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><div class="row-actions"><span class="status ${n.read_at ? "" : "pending-status"}">${n.read_at ? "Read" : "New"}</span></div></div>`; }).join("") : '<div class="empty">No notifications.</div>'}</section>
+  shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div>${visibleNotices.length ? visibleNotices.map(n => { const handbookNotice = /handbook/i.test(`${n.title} ${n.message}`); const puwerAlert = n.app_key === "plant_checks" && /DO NOT USE/i.test(n.title); return `<div class="task-row ${!n.read_at && (handbookNotice || puwerAlert) ? "action-required-row" : ""}"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><div class="row-actions"><span class="status ${n.read_at ? "" : "pending-status"}">${n.read_at ? "Read" : "New"}</span>${puwerAlert && !n.read_at ? `<button class="btn secondary" data-view-puwer="${esc(n.related_id || "")}">Open PUWER checks</button><button class="btn danger" data-read-notice="${esc(n.id)}">Mark as read</button>` : ""}</div></div>`; }).join("") : '<div class="empty">No notifications.</div>'}</section>
   ${outstandingHandbook.length ? `<section class="card action-required-card"><div class="section-heading"><h2>Action required</h2><span class="status blocked-status">Outstanding</span></div><p>You have ${outstandingHandbook.length} outstanding Company Handbook reading ${outstandingHandbook.length === 1 ? "task" : "tasks"}. Please read the latest revision and confirm your acknowledgement.</p><button class="btn danger" data-open-handbook>Open handbook and complete task</button></section>` : ""}
-  <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${visibleTasks.length || outstandingToolboxTasks.length ? `${visibleTasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); const puwerTask = String(t.title || "").startsWith("PUWER sign-off:"); const taskDescription = String(t.description || "").replace(/Inspection ID:\s*[0-9a-f-]{36}/i, "").trim(); return `<div class="task-row ${handbookTask || puwerTask ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(taskDescription)}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions">${handbookTask ? "" : `<span class="status">${esc(t.status || "Open")}</span>`}${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : puwerTask ? '<button class="btn danger" data-open-puwer>Review and sign off</button>' : ""}</div></div>`; }).join("")}${outstandingToolboxTasks.map(t => `<div class="task-row action-required-row"><div><b>Toolbox Talk – ${esc(t.dgs_toolbox_tbt_batches?.site_name || "Site assignment")}</b><div class="meta">${esc(t.dgs_toolbox_tbt_batches?.toolbox_talk_id ? "Attendance required" : "Toolbox Talk attendance required")}${t.dgs_toolbox_tbt_batches?.due_date ? " · Due " + esc(t.dgs_toolbox_tbt_batches.due_date) : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn secondary" data-open-toolbox>Open</button></div></div>`).join("")}` : '<div class="empty">No tasks assigned.</div>'}</section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
+  <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${visibleTasks.length || outstandingToolboxTasks.length ? `${visibleTasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); return `<div class="task-row ${handbookTask && outstandingHandbook.length ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions">${handbookTask ? "" : `<span class="status">${esc(t.status || "Open")}</span>`}${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : ""}</div></div>`; }).join("")}${outstandingToolboxTasks.map(t => `<div class="task-row action-required-row"><div><b>Toolbox Talk – ${esc(t.dgs_toolbox_tbt_batches?.site_name || "Site assignment")}</b><div class="meta">${esc(t.dgs_toolbox_tbt_batches?.toolbox_talk_id ? "Attendance required" : "Toolbox Talk attendance required")}${t.dgs_toolbox_tbt_batches?.due_date ? " · Due " + esc(t.dgs_toolbox_tbt_batches.due_date) : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn secondary" data-open-toolbox>Open</button></div></div>`).join("")}` : '<div class="empty">No tasks assigned.</div>'}</section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => navigate(b.dataset.open));
   document.querySelectorAll("[data-open-handbook]").forEach(b => b.onclick = () => navigate("handbook"));
   document.querySelectorAll("[data-open-toolbox]").forEach(b => b.onclick = () => navigate("toolbox_talks"));
-  document.querySelectorAll("[data-open-puwer]").forEach(b => b.onclick = () => navigate("plant_checks"));
+  document.querySelectorAll("[data-read-notice]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const { error } = await supabase.from("dgs_notifications").update({ read_at: new Date().toISOString() }).eq("id", b.dataset.readNotice).eq("user_id", profile.id);
+    if (error) { b.disabled = false; return notify(`Could not mark notification as read: ${error.message}`); }
+    dashboard();
+  });
+  document.querySelectorAll("[data-view-puwer]").forEach(b => b.onclick = () => navigate("plant_checks"));
 }
 
 async function userManagement() {
@@ -822,7 +821,7 @@ function openPlantChecks() {
   plantForm = mountPuwerDashboard("#plant-host", {
     supabase,
     profile,
-    canManage: ["Super Admin","Admin","Plant","Manager","Supervisor"].includes(profile?.role),
+    canManage: canManagePlant(),
     onBack: dashboard
   });
 }
