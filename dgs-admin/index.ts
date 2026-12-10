@@ -179,6 +179,41 @@ Deno.serve(async req => {
         related_id: inspection.id
       });
       if (notificationError) console.warn("PUWER sign-off notification could not be created:", notificationError.message);
+
+      // Alert active Plant-role users with PUWER access when the outcome is Do not use.
+      if (String(inspectionData.status || "").trim().toLowerCase() === "do not use") {
+        const { data: plantUsers, error: plantUsersError } = await admin.from("dgs_profiles")
+          .select("id").eq("role", "Plant").eq("status", "active").is("deleted_at", null);
+        if (plantUsersError) throw plantUsersError;
+        const ids = (plantUsers || []).map((u: any) => u.id);
+        if (ids.length) {
+          const [{ data: roleAccess, error: roleError }, { data: userAccess, error: userError }] = await Promise.all([
+            admin.from("dgs_role_permissions").select("allowed").eq("role", "Plant").eq("app_key", "plant_checks").maybeSingle(),
+            admin.from("dgs_user_permissions").select("user_id,allowed").eq("app_key", "plant_checks").in("user_id", ids)
+          ]);
+          if (roleError) throw roleError;
+          if (userError) throw userError;
+          const overrides = new Map((userAccess || []).map((r: any) => [r.user_id, r.allowed]));
+          const recipients = ids.filter((id: string) => overrides.has(id) ? overrides.get(id) === true : roleAccess?.allowed === true);
+          if (recipients.length) {
+            const { data: existingAlerts, error: existingError } = await admin.from("dgs_notifications")
+              .select("user_id").eq("related_id", inspection.id).eq("title", "PUWER DO NOT USE – plant isolated").in("user_id", recipients);
+            if (existingError) throw existingError;
+            const sent = new Set((existingAlerts || []).map((n: any) => n.user_id));
+            const rows = recipients.filter((id: string) => !sent.has(id)).map((id: string) => ({
+              user_id: id,
+              title: "PUWER DO NOT USE – plant isolated",
+              message: `${plantLabel} at ${details.site || "the recorded site"} has been marked DO NOT USE. Review the inspection and isolation details.`,
+              app_key: "plant_checks",
+              related_id: inspection.id
+            }));
+            if (rows.length) {
+              const { error: insertError } = await admin.from("dgs_notifications").insert(rows);
+              if (insertError) throw insertError;
+            }
+          }
+        }
+      }
       return json({ success: true, task_id: task.id });
     }
 
