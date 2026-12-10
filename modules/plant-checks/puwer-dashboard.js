@@ -4,12 +4,69 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
   const root = typeof target === "string" ? document.querySelector(target) : target;
   if (!root) throw new Error("PUWER dashboard mount target not found");
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  function openPhotoGallery(images, startIndex = 0) {
+    const sources = [...new Set((images || []).filter(Boolean))];
+    if (!sources.length) return;
+    let index = Math.max(0, Math.min(startIndex, sources.length - 1));
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.style = "position:fixed;z-index:100200;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:18px";
+    const filename = i => `puwer-defect-photo-${String(i+1).padStart(2,"0")}.${(sources[i].match(/^data:image\/([a-zA-Z0-9+.-]+)/)?.[1] || "jpg").replace("jpeg","jpg")}`;
+    const download = i => {
+      const a = document.createElement("a");
+      a.href = sources[i]; a.download = filename(i); a.rel = "noopener";
+      document.body.append(a); a.click(); a.remove();
+    };
+    const render = () => {
+      overlay.innerHTML = `<div style="width:min(1100px,100%);max-height:95vh;display:flex;flex-direction:column;gap:12px;color:white">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <strong>Defect photograph ${index+1} of ${sources.length}</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" data-photo-download style="background:#168447;color:white;border:0;border-radius:7px;padding:10px 14px;font-weight:700;cursor:pointer">Download photo</button>
+            <button type="button" data-photo-download-all style="background:#168447;color:white;border:0;border-radius:7px;padding:10px 14px;font-weight:700;cursor:pointer">Download all (${sources.length})</button>
+            <button type="button" data-photo-close style="background:#c62828;color:white;border:0;border-radius:7px;padding:10px 14px;font-weight:700;cursor:pointer">Close</button>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:center;min-height:0;flex:1">
+          <img src="${esc(sources[index])}" alt="Defect photograph ${index+1}" style="max-width:100%;max-height:78vh;object-fit:contain;background:#fff;border-radius:6px">
+        </div>
+        <div style="display:flex;justify-content:center;gap:8px">
+          <button type="button" data-photo-prev ${index===0?"disabled":""} style="padding:8px 14px;border-radius:7px">Previous</button>
+          <button type="button" data-photo-next ${index===sources.length-1?"disabled":""} style="padding:8px 14px;border-radius:7px">Next</button>
+        </div>
+      </div>`;
+      overlay.querySelector("[data-photo-close]").onclick=()=>overlay.remove();
+      overlay.querySelector("[data-photo-download]").onclick=()=>download(index);
+      overlay.querySelector("[data-photo-download-all]").onclick=()=>sources.forEach((_,i)=>download(i));
+      overlay.querySelector("[data-photo-prev]").onclick=()=>{index=Math.max(0,index-1);render();};
+      overlay.querySelector("[data-photo-next]").onclick=()=>{index=Math.min(sources.length-1,index+1);render();};
+    };
+    render();
+    overlay.addEventListener("click",e=>{if(e.target===overlay)overlay.remove();});
+    document.body.append(overlay);
+  }
+  function handlePhotoClick(event) {
+    const image = event.target.closest("img");
+    if (!image) return;
+    const scope = image.closest(".pc-module, .pd-table, #pd-print");
+    if (!scope) return;
+    const matching = [...scope.querySelectorAll(".pc-photo-list img, .pd-table img, #pd-print img")].filter(img=>img.src);
+    const images = matching.map(img=>img.src);
+    const index = matching.indexOf(image);
+    if (images.length) {
+      event.preventDefault();
+      openPhotoGallery(images,index);
+    }
+  }
+  document.addEventListener("click", handlePhotoClick);
   const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   const today = localDate();
   const canEditInspections = ["Super Admin", "Admin", "Plant", "Manager", "Supervisor"].includes(profile?.role);
   let sites = [], plants = [], inspections = [], supervisors = [], pendingPlantId = null, activeTab = "dashboard", formMount = null, selectedReport = new Set();
   root.innerHTML = `<style>
-    .pd-wrap{color:#17251d}.pd-head{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.pd-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.pd-tabs button,.pd-btn{border:1px solid #b9c9bf;border-radius:7px;padding:9px 13px;background:#fff;color:#17452f;font-weight:600;cursor:pointer}.pd-tabs button[aria-selected=true],.pd-btn.primary{background:#168447;color:#fff;border-color:#168447}.pd-card{background:#fff;border:1px solid #d5e1d9;border-radius:10px;padding:15px;margin:12px 0}.pd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.pd-stat{font-size:26px;font-weight:700;color:#116b39}.pd-muted{color:#52665a;font-size:13px}.pd-table-wrap{overflow:auto}.pd-table{width:100%;border-collapse:collapse;font-size:14px}.pd-table th,.pd-table td{text-align:left;padding:9px;border-bottom:1px solid #e5eaf0;vertical-align:top}.pd-table th{background:#f5f8f6}.pd-field{display:grid;gap:5px;font-size:13px;font-weight:600}.pd-field input,.pd-field select{padding:9px;border:1px solid #b9c9bf;border-radius:7px;background:#fff;color:#17251d}.pd-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.pd-status{padding:10px;background:#f4f8f5;border-radius:7px}.pd-outcome{display:inline-block;padding:4px 8px;border-radius:6px;font-weight:700}.pd-outcome-fit{background:#d9f3df;color:#176b35}.pd-outcome-minor{background:#fff0c2;color:#805500}.pd-outcome-stop{background:#fde0e0;color:#a51f1f}.pd-empty{padding:18px;text-align:center;color:#52665a}.pd-report{display:none}@media print{body *{visibility:hidden!important}.pd-report,.pd-report *{visibility:visible!important}.pd-report{display:block!important;position:absolute;inset:0;background:white;color:black;padding:18px}.pd-report table{width:100%;border-collapse:collapse}.pd-report th,.pd-report td{border:1px solid #999;padding:6px;text-align:left;font-size:11px}.pd-report h1,.pd-report h2{color:black}}
+    .pd-wrap{color:#17251d}.pc-photo-list img,.pd-table img,#pd-print img{cursor:zoom-in}.pd-head{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.pd-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.pd-tabs button,.pd-btn{border:1px solid #b9c9bf;border-radius:7px;padding:9px 13px;background:#fff;color:#17452f;font-weight:600;cursor:pointer}.pd-tabs button[aria-selected=true],.pd-btn.primary{background:#168447;color:#fff;border-color:#168447}.pd-card{background:#fff;border:1px solid #d5e1d9;border-radius:10px;padding:15px;margin:12px 0}.pd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.pd-stat{font-size:26px;font-weight:700;color:#116b39}.pd-muted{color:#52665a;font-size:13px}.pd-table-wrap{overflow:auto}.pd-table{width:100%;border-collapse:collapse;font-size:14px}.pd-table th,.pd-table td{text-align:left;padding:9px;border-bottom:1px solid #e5eaf0;vertical-align:top}.pd-table th{background:#f5f8f6}.pd-field{display:grid;gap:5px;font-size:13px;font-weight:600}.pd-field input,.pd-field select{padding:9px;border:1px solid #b9c9bf;border-radius:7px;background:#fff;color:#17251d}.pd-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.pd-status{padding:10px;background:#f4f8f5;border-radius:7px}.pd-outcome{display:inline-block;padding:4px 8px;border-radius:6px;font-weight:700}.pd-outcome-fit{background:#d9f3df;color:#176b35}.pd-outcome-minor{background:#fff0c2;color:#805500}.pd-outcome-stop{background:#fde0e0;color:#a51f1f}.pd-empty{padding:18px;text-align:center;color:#52665a}.pd-report{display:none}@media print{body *{visibility:hidden!important}.pd-report,.pd-report *{visibility:visible!important}.pd-report{display:block!important;position:absolute;inset:0;background:white;color:black;padding:18px}.pd-report table{width:100%;border-collapse:collapse}.pd-report th,.pd-report td{border:1px solid #999;padding:6px;text-align:left;font-size:11px}.pd-report h1,.pd-report h2{color:black}}
   </style><div class="pd-wrap"><div class="pd-head"><div><h2 style="margin:0">PUWER Plant Checks</h2><p class="pd-muted">Daily inspection dashboard — one completed inspection per active asset per calendar day.</p></div><button class="pd-btn" data-back>← Back to dashboard</button></div><nav class="pd-tabs" aria-label="PUWER sections"></nav><div id="pd-content"></div><div class="pd-report" id="pd-print"></div></div>`;
   const content = root.querySelector("#pd-content"), tabs = root.querySelector(".pd-tabs");
   root.querySelector("[data-back]").onclick = () => { formMount?.destroy?.(); onBack?.(); };
@@ -118,5 +175,5 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
   async function historyView(){content.innerHTML=`<section class="pd-card"><h3>Inspection history</h3><div class="pd-grid"><label class="pd-field">From<input id="pd-from" type="date" value="${today}"></label><label class="pd-field">To<input id="pd-to" type="date" value="${today}"></label><label class="pd-field">Site<select id="pd-hsite"><option value="">All sites</option>${sites.map(s=>`<option value="${s.id}">${esc(s.site_name)}</option>`).join("")}</select></label></div><div class="pd-actions"><button class="pd-btn primary" id="pd-search">Search</button></div><div id="pd-history"></div></section>`;const search=async()=>{const from=content.querySelector("#pd-from").value,to=content.querySelector("#pd-to").value;if(!from||!to||from>to)return alert("Choose a valid date range.");const box=content.querySelector("#pd-history");box.textContent="Loading...";try{await loadInspections(from,to);const site=content.querySelector("#pd-hsite").value;const rows=site?inspections.filter(i=>i.site_id===site):inspections;box.innerHTML=inspectionTable(rows);bindInspectionActions(box);}catch(e){box.textContent=e.message;}};content.querySelector("#pd-search").onclick=search;await search();}
   async function reportView(){content.innerHTML=`<section class="pd-card"><h3>Create inspection report</h3><div class="pd-grid"><label class="pd-field">From<input id="pd-rfrom" type="date" value="${today}"></label><label class="pd-field">To<input id="pd-rto" type="date" value="${today}"></label><label class="pd-field">Site<select id="pd-rsite"><option value="">All sites</option>${sites.map(s=>`<option value="${s.id}">${esc(s.site_name)}</option>`).join("")}</select></label></div><div class="pd-actions"><button class="pd-btn primary" id="pd-rsearch">Load inspections</button><button class="pd-btn" id="pd-print-btn">Print selected</button></div><div id="pd-report-rows"></div></section>`;const search=async()=>{const from=content.querySelector("#pd-rfrom").value,to=content.querySelector("#pd-rto").value;if(!from||!to||from>to)return alert("Choose a valid date range.");const box=content.querySelector("#pd-report-rows");box.textContent="Loading...";try{await loadInspections(from,to);const sid=content.querySelector("#pd-rsite").value;const rows=sid?inspections.filter(i=>i.site_id===sid):inspections;selectedReport=new Set();box.innerHTML=rows.length?`<div class="pd-table-wrap"><table class="pd-table"><thead><tr><th>Select</th><th>Date</th><th>Site</th><th>Plant / Asset</th><th>Operator</th><th>Outcome</th></tr></thead><tbody>${rows.map(i=>{const d=i.inspection_data||{};return `<tr><td><input type="checkbox" data-report-id="${i.id}"></td><td>${esc(i.inspection_date)}</td><td>${esc(d.details?.site||siteName(i.site_id))}</td><td>${esc(d.details?.plantType)} — ${esc(d.details?.make)} / ${esc(d.details?.fleetNumber)}</td><td>${esc(d.details?.operator)}</td><td>${esc(d.status)}</td></tr>`;}).join("")}</tbody></table></div>`:'<div class="pd-empty">No inspections found.</div>';box.querySelectorAll("[data-report-id]").forEach(c=>c.onchange=()=>c.checked?selectedReport.add(c.dataset.reportId):selectedReport.delete(c.dataset.reportId));}catch(e){box.textContent=e.message;}};content.querySelector("#pd-rsearch").onclick=search;content.querySelector("#pd-print-btn").onclick=()=>{const rows=inspections.filter(i=>selectedReport.has(i.id));if(!rows.length)return alert("Select at least one inspection.");const print=root.querySelector("#pd-print");print.innerHTML=`<h1>DGS — PUWER Plant Inspection Report</h1><p>Generated ${new Date().toLocaleString("en-GB")}</p>${rows.map(i=>{const d=i.inspection_data||{};return `<section style="page-break-inside:avoid;margin-bottom:24px"><h2>${esc(d.details?.plantType)} — ${esc(d.details?.make)} (${esc(d.details?.fleetNumber)})</h2><p><b>Date:</b> ${esc(i.inspection_date)} &nbsp; <b>Site:</b> ${esc(d.details?.site||siteName(i.site_id))} &nbsp; <b>Operator:</b> ${esc(d.details?.operator)} &nbsp; <b>Outcome:</b> ${esc(d.status)}</p><table><tr><th>Check</th><th>Result</th><th>Comment</th></tr>${Object.entries(d.checks||{}).map(([k,v])=>`<tr><td>${esc(k==="specific"?"Plant-specific check":`Universal check ${Number(k.slice(1))+1}`)}</td><td>${esc(v)}</td><td>${esc(d.comments?.[k]||"")}</td></tr>`).join("")}</table><h3>Defects / actions</h3><ul>${(d.defects||[]).map(x=>`<li>${esc(x.observation)} — ${esc(x.action)}</li>`).join("")}</ul>${Object.entries(d.photos||{}).flatMap(([k,imgs])=>(imgs||[]).map(src=>`<img src="${src}" style="max-width:140px;max-height:110px;margin:4px">`)).join("")}<p><b>Supervisor / authorised person:</b> ${esc(d.details?.signoffSupervisor||"")}</p></section>`;}).join("")}`;window.print();};await search();}
   (async()=>{try{await loadBase();await loadInspections();activeTab="dashboard";render();}catch(e){content.innerHTML=`<p role="alert">Could not initialise PUWER dashboard: ${esc(e.message)}</p>`;}})();
-  return {refresh:async()=>{await loadBase();await loadInspections();render();},destroy:()=>{formMount?.destroy?.();root.innerHTML="";}};
+  return {refresh:async()=>{await loadBase();await loadInspections();render();},destroy:()=>{formMount?.destroy?.();document.removeEventListener("click",handlePhotoClick);root.innerHTML="";}};
 }
