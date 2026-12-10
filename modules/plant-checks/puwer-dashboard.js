@@ -69,14 +69,14 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
   root.innerHTML = `<style>
     .pd-wrap{color:#17251d}.pc-photo-list img,.pd-table img,#pd-print img{cursor:zoom-in}.pd-head{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.pd-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.pd-tabs button,.pd-btn{border:1px solid #b9c9bf;border-radius:7px;padding:9px 13px;background:#fff;color:#17452f;font-weight:600;cursor:pointer}.pd-tabs button[aria-selected=true],.pd-btn.primary{background:#168447;color:#fff;border-color:#168447}.pd-card{background:#fff;border:1px solid #d5e1d9;border-radius:10px;padding:15px;margin:12px 0}.pd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.pd-stat{font-size:26px;font-weight:700;color:#116b39}.pd-muted{color:#52665a;font-size:13px}.pd-table-wrap{overflow:auto}.pd-table{width:100%;border-collapse:collapse;font-size:14px}.pd-table th,.pd-table td{text-align:left;padding:9px;border-bottom:1px solid #e5eaf0;vertical-align:top}.pd-table th{background:#f5f8f6}.pd-field{display:grid;gap:5px;font-size:13px;font-weight:600}.pd-field input,.pd-field select{padding:9px;border:1px solid #b9c9bf;border-radius:7px;background:#fff;color:#17251d}.pd-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.pd-status{padding:10px;background:#f4f8f5;border-radius:7px}.pd-outcome{display:inline-block;padding:4px 8px;border-radius:6px;font-weight:700}.pd-outcome-fit{background:#d9f3df;color:#176b35}.pd-outcome-minor{background:#fff0c2;color:#805500}.pd-outcome-stop{background:#fde0e0;color:#a51f1f}.pd-empty{padding:18px;text-align:center;color:#52665a}.pd-report{display:none}
     @media print{
-      @page{size:A4;margin:22mm 14mm 16mm}
+      @page{size:A4;margin:25mm 14mm 20mm}
       body *{visibility:hidden!important}
       .pd-report,.pd-report *{visibility:visible!important}
-      .pd-report{display:block!important;position:absolute;left:0;top:0;width:100%;background:white;color:#17251d;padding:0;font-family:Arial,sans-serif}
-      .pd-print-header{position:fixed;top:-18mm;left:0;right:0;height:15mm;display:flex;align-items:center;gap:12px;border-bottom:2px solid #14513a;padding-bottom:5px;background:#fff}
-      .pd-print-header img{width:48px;height:42px;object-fit:contain}
+      .pd-report{display:block!important;position:static!important;width:auto!important;background:white;color:#17251d;padding:0!important;font-family:Arial,sans-serif}
+      .pd-print-header{position:fixed;top:-19mm;left:0;right:0;height:15mm;display:flex;align-items:center;gap:12px;border-bottom:2px solid #14513a;padding-bottom:4px;background:#fff}
+      .pd-print-header img{width:46px;height:38px;object-fit:contain}
       .pd-print-header strong{font-size:13px;color:#14513a;letter-spacing:.5px}
-      .pd-print-footer{position:fixed;bottom:-11mm;left:0;right:0;border-top:1px solid #b8c7bf;padding-top:4px;font-size:9px;color:#52665a}
+      .pd-print-footer{position:fixed;bottom:-14mm;left:0;right:0;border-top:1px solid #b8c7bf;padding-top:4px;font-size:9px;color:#52665a}
       .pd-report h1{font-size:21px;color:#14513a;margin:4px 0 3px}
       .pd-report h2{font-size:16px;color:#14513a;margin:15px 0 6px}
       .pd-report h3{font-size:13px;color:#14513a;margin:12px 0 5px}
@@ -86,9 +86,15 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
       .pd-report th{background:#e8f0eb;color:#173e2d;font-weight:700}
       .pd-report th,.pd-report td{border:1px solid #aebbb3;padding:6px;text-align:left;font-size:10px;vertical-align:top}
       .pd-report .pd-report-check{width:58%}
-      .pd-report .pd-report-photos{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 12px}
-      .pd-report .pd-report-photos img{max-width:145px;max-height:115px;object-fit:contain;border:1px solid #cbd5ce;padding:3px;break-inside:avoid}
-      .pd-report .pd-report-inspection{break-inside:avoid-page;margin:0 0 18px;padding-bottom:10px;border-bottom:2px solid #dce6df}
+      .pd-report .pd-report-photos{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px;align-items:flex-start}
+      .pd-report .pd-report-photos figure{margin:0;width:155px;break-inside:avoid;page-break-inside:avoid}
+      .pd-report .pd-report-photos img{display:block;max-width:145px;max-height:115px;object-fit:contain;border:1px solid #cbd5ce;padding:3px}
+      .pd-report .pd-report-photos figcaption{font-size:8px;color:#52665a;margin-top:3px}
+      .pd-report .pd-report-inspection{break-inside:auto;page-break-inside:auto;margin:0 0 18px;padding:0 0 10px;border-bottom:2px solid #dce6df}
+      .pd-report .pd-report-inspection + .pd-report-inspection{break-before:page;page-break-before:always}
+      .pd-report h2,.pd-report h3{break-after:avoid-page;page-break-after:avoid}
+      .pd-report .pd-report-meta{break-inside:avoid;page-break-inside:avoid}
+      .pd-report tr{break-inside:avoid;page-break-inside:avoid}
       .pd-report .pd-report-generated{font-size:9px;color:#52665a}
     }
   </style><div class="pd-wrap"><div class="pd-head"><div><h2 style="margin:0">PUWER Plant Checks</h2><p class="pd-muted">Daily inspection dashboard — one completed inspection per active asset per calendar day.</p></div><button class="pd-btn" data-back>← Back to dashboard</button></div><nav class="pd-tabs" aria-label="PUWER sections"></nav><div id="pd-content"></div><div class="pd-report" id="pd-print"></div></div>`;
@@ -130,8 +136,13 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
   function siteName(id){return sites.find(s=>s.id===id)?.site_name||"Unassigned";}
   function inspectionCheckLabel(key, plantType) {
     if (key === "specific") return PLANT_SPECIFIC_CHECKS[plantType] || "Plant-specific check";
-    const match = String(key).match(/^u(\\d+)$/);
+    const match = String(key).match(/^u(\d+)$/);
     return match ? (UNIVERSAL_CHECKS[Number(match[1])] || `Check ${Number(match[1])+1}`) : String(key);
+  }
+  function reportDateTime(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("en-GB", { day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit" });
   }
   async function openInspectionEditor(inspectionId){
     if(!canEditInspections)return;
@@ -216,8 +227,12 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
           const d=i.inspection_data||{},details=d.details||{},plantType=details.plantType||"";
           const checks=Object.entries(d.checks||{});
           const checkRows=checks.map(([k,v])=>`<tr><td class="pd-report-check">${esc(inspectionCheckLabel(k,plantType))}</td><td>${esc(v)}</td><td>${esc(d.comments?.[k]||"")}</td></tr>`).join("");
-          const photoItems=Object.entries(d.photos||{}).flatMap(([k,imgs])=>(Array.isArray(imgs)?imgs:[]).filter(Boolean).map((src,n)=>`<img src="${esc(src)}" alt="${esc(inspectionCheckLabel(k,plantType))} photograph ${n+1}">`)).join("");
-          const defects=(d.defects||[]).map(x=>`<li><b>${esc(x.reference||"")}</b> ${esc(x.observation||"")}${x.action?` — ${esc(x.action)}`:""}</li>`).join("");
+          const photoMap=d.photos||{};
+          const reportPhotos=Object.entries(photoMap).flatMap(([k,imgs])=>(Array.isArray(imgs)?imgs:(imgs?[imgs]:[])).filter(Boolean).map((src,n)=>({src,label:inspectionCheckLabel(k,plantType),key:k,n} )));
+          if(!reportPhotos.length){(d.defects||[]).forEach((defect,index)=>(Array.isArray(defect.photos)?defect.photos:[]).filter(Boolean).forEach((src,n)=>reportPhotos.push({src,label:defect.observation||`Defect ${index+1}`,key:defect.autoKey||defect.reference,n})));}
+          const uniquePhotos=[...new Map(reportPhotos.map(item=>[item.src,item])).values()];
+          const photoItems=uniquePhotos.map((item,n)=>`<figure><img src="${esc(item.src)}" alt="${esc(item.label)} photograph ${n+1}"><figcaption>${esc(item.label)}</figcaption></figure>`).join("");
+          const defects=(d.defects||[]).map(x=>`<li><b>Ref ${esc(x.reference||"—")}:</b> ${esc(x.observation||"No description recorded")}${x.action?` — ${esc(x.action)}`:""}</li>`).join("");
           return `<section class="pd-report-inspection">
             <h2>${esc(plantType)} — ${esc(details.make)} (${esc(details.fleetNumber)})</h2>
             <p class="pd-report-meta"><b>Date:</b> ${esc(i.inspection_date||d.date||"")} &nbsp; <b>Time:</b> ${esc(d.time||"")}<br>
@@ -229,8 +244,8 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
             <h3>Defects / corrective actions</h3>
             ${defects?`<ul>${defects}</ul>`:"<p>No additional defect actions recorded.</p>"}
             ${photoItems?`<h3>Defect photographs</h3><div class="pd-report-photos">${photoItems}</div>`:""}
-            <p><b>Supervisor / authorised person:</b> ${esc(details.signoffSupervisor||"")}<br>
-            <b>Supervisor sign-off date / time:</b> ${esc(details.supervisorDateTime||"")}</p>
+            <p><b>Supervisor / authorised person:</b> ${esc(details.signoffSupervisor||"Not recorded")}<br>
+            <b>Supervisor sign-off date / time:</b> ${esc(reportDateTime(details.supervisorDateTime||d.supervisorSignedAt||d.supervisor_signed_at))}</p>
           </section>`;
         }).join("")}`;
       // Wait for the logo and embedded inspection photos to load before opening print.
