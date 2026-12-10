@@ -45,19 +45,27 @@ export function mountPlantChecks(target, options = {}) {
   root.innerHTML = `
     <section class="pc-module">
       <style>
+        .pc-module .pc-required-label {
+          color: #b42318;
+          font-weight: 600;
+        }
         .pc-module .pc-required-label > input,
         .pc-module .pc-required-label > select,
         .pc-module .pc-required-label > textarea,
         .pc-module .pc-required-control {
-          border: 1px solid #c62828 !important;
-          background-color: #fff7f7;
+          border: 2px solid #c62828 !important;
+          background-color: #fff7f7 !important;
+        }
+        .pc-module .pc-required-label.pc-complete {
+          color: inherit;
+          font-weight: 400;
         }
         .pc-module .pc-required-label.pc-complete > input,
         .pc-module .pc-required-label.pc-complete > select,
         .pc-module .pc-required-label.pc-complete > textarea,
         .pc-module .pc-required-control.pc-complete {
-          border-color: #23834b !important;
-          background-color: #fff;
+          border: 1px solid #23834b !important;
+          background-color: #fff !important;
         }
         .pc-module .pc-choice.pc-incomplete {
           outline: 1px solid #c62828;
@@ -142,9 +150,9 @@ export function mountPlantChecks(target, options = {}) {
       }
     };
 
-    mark(form.elements.operator, !!String(form.elements.operator?.value || "").trim());
-    mark(form.elements.hours, !!String(form.elements.hours?.value || "").trim());
-    mark(form.elements.status, !!String(form.elements.status?.value || "").trim());
+    mark(form.querySelector('[name="operator"]'), !!String(form.querySelector('[name="operator"]')?.value || "").trim());
+    mark(form.querySelector('[name="hours"]'), !!String(form.querySelector('[name="hours"]')?.value || "").trim());
+    mark(form.querySelector('[name="status"]'), !!String(form.querySelector('[name="status"]')?.value || "").trim());
 
     const supervisorName = String(form.elements.signoffSupervisor?.value || "").trim();
     const supervisorSelected = (options.supervisors || []).some(person =>
