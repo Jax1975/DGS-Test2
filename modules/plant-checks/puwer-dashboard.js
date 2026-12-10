@@ -69,14 +69,18 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
   root.innerHTML = `<style>
     .pd-wrap{color:#17251d}.pc-photo-list img,.pd-table img,#pd-print img{cursor:zoom-in}.pd-head{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.pd-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.pd-tabs button,.pd-btn{border:1px solid #b9c9bf;border-radius:7px;padding:9px 13px;background:#fff;color:#17452f;font-weight:600;cursor:pointer}.pd-tabs button[aria-selected=true],.pd-btn.primary{background:#168447;color:#fff;border-color:#168447}.pd-card{background:#fff;border:1px solid #d5e1d9;border-radius:10px;padding:15px;margin:12px 0}.pd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.pd-stat{font-size:26px;font-weight:700;color:#116b39}.pd-muted{color:#52665a;font-size:13px}.pd-table-wrap{overflow:auto}.pd-table{width:100%;border-collapse:collapse;font-size:14px}.pd-table th,.pd-table td{text-align:left;padding:9px;border-bottom:1px solid #e5eaf0;vertical-align:top}.pd-table th{background:#f5f8f6}.pd-field{display:grid;gap:5px;font-size:13px;font-weight:600}.pd-field input,.pd-field select{padding:9px;border:1px solid #b9c9bf;border-radius:7px;background:#fff;color:#17251d}.pd-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.pd-status{padding:10px;background:#f4f8f5;border-radius:7px}.pd-outcome{display:inline-block;padding:4px 8px;border-radius:6px;font-weight:700}.pd-outcome-fit{background:#d9f3df;color:#176b35}.pd-outcome-minor{background:#fff0c2;color:#805500}.pd-outcome-stop{background:#fde0e0;color:#a51f1f}.pd-empty{padding:18px;text-align:center;color:#52665a}.pd-report{display:none}
     @media print{
-      @page{size:A4;margin:25mm 14mm 20mm}
-      body *{visibility:hidden!important}
-      .pd-report,.pd-report *{visibility:visible!important}
-      .pd-report{display:block!important;position:static!important;width:auto!important;background:white;color:#17251d;padding:0!important;font-family:Arial,sans-serif}
-      .pd-print-header{position:fixed;top:-19mm;left:0;right:0;height:15mm;display:flex;align-items:center;gap:12px;border-bottom:2px solid #14513a;padding-bottom:4px;background:#fff}
-      .pd-print-header img{width:46px;height:38px;object-fit:contain}
+      @page{size:A4;margin:14mm 14mm 16mm}
+      html,body{margin:0!important;padding:0!important;background:#fff!important}
+      body>*:not(.pd-report){display:none!important}
+      .pd-report{display:block!important;position:static!important;width:auto!important;min-height:0!important;background:white;color:#17251d;padding:0!important;font-family:Arial,sans-serif}
+      .pd-print-header{display:flex;align-items:center;gap:12px;border-bottom:2px solid #14513a;padding:0 0 7px;margin:0 0 12px;background:#fff;break-inside:avoid;page-break-inside:avoid}
+      .pd-print-header img{width:42px;height:34px;object-fit:contain}
       .pd-print-header strong{font-size:13px;color:#14513a;letter-spacing:.5px}
-      .pd-print-footer{position:fixed;bottom:-14mm;left:0;right:0;border-top:1px solid #b8c7bf;padding-top:4px;font-size:9px;color:#52665a}
+      .pd-print-header span{margin-left:auto;font-size:9px;color:#52665a}
+      .pd-report-outcome{display:inline-block;padding:4px 9px;border-radius:5px;font-weight:700;border:1px solid transparent}
+      .pd-report-outcome.fit{background:#d9f3df;color:#176b35;border-color:#8bc99b}
+      .pd-report-outcome.minor{background:#fff0c2;color:#805500;border-color:#e5c66b}
+      .pd-report-outcome.stop{background:#fde0e0;color:#a51f1f;border-color:#e5a0a0}
       .pd-report h1{font-size:21px;color:#14513a;margin:4px 0 3px}
       .pd-report h2{font-size:16px;color:#14513a;margin:15px 0 6px}
       .pd-report h3{font-size:13px;color:#14513a;margin:12px 0 5px}
@@ -219,9 +223,7 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
       if(!rows.length)return alert("Select at least one inspection.");
       const print=root.querySelector("#pd-print");
       const logoUrl=new URL("assets/dgs-logo.webp",document.baseURI).href;
-      print.innerHTML=`<div class="pd-print-header"><img src="${logoUrl}" alt="DGS logo"><strong>DYNAMIC GROUND SOLUTIONS</strong></div>
-        <div class="pd-print-footer">DGS APP V82 · PUWER Plant Inspection Report</div>
-        <h1>PUWER Plant Inspection Report</h1>
+      print.innerHTML=`<h1>PUWER Plant Inspection Report</h1>
         <p class="pd-report-generated">Generated ${esc(new Date().toLocaleString("en-GB"))}</p>
         ${rows.map(i=>{
           const d=i.inspection_data||{},details=d.details||{},plantType=details.plantType||"";
@@ -233,12 +235,15 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
           const uniquePhotos=[...new Map(reportPhotos.map(item=>[item.src,item])).values()];
           const photoItems=uniquePhotos.map((item,n)=>`<figure><img src="${esc(item.src)}" alt="${esc(item.label)} photograph ${n+1}"><figcaption>${esc(item.label)}</figcaption></figure>`).join("");
           const defects=(d.defects||[]).map(x=>`<li><b>Ref ${esc(x.reference||"—")}:</b> ${esc(x.observation||"No description recorded")}${x.action?` — ${esc(x.action)}`:""}</li>`).join("");
+          const outcome=String(d.status||"");
+          const outcomeClass=outcome.toLowerCase().includes("do not use")?"stop":outcome.toLowerCase().includes("minor")?"minor":"fit";
           return `<section class="pd-report-inspection">
+            <div class="pd-print-header"><img src="${logoUrl}" alt="DGS logo"><strong>DYNAMIC GROUND SOLUTIONS</strong><span>DGS APP V82 · PUWER Plant Inspection Report</span></div>
             <h2>${esc(plantType)} — ${esc(details.make)} (${esc(details.fleetNumber)})</h2>
             <p class="pd-report-meta"><b>Date:</b> ${esc(i.inspection_date||d.date||"")} &nbsp; <b>Time:</b> ${esc(d.time||"")}<br>
             <b>Site:</b> ${esc(details.site||siteName(i.site_id))}<br>
             <b>Operator:</b> ${esc(details.operator||"")} &nbsp; <b>Engine hours / Odometer:</b> ${esc(details.hours||"")}<br>
-            <b>Outcome:</b> ${esc(d.status||"")}</p>
+            <b>Outcome:</b> <span class="pd-report-outcome ${outcomeClass}">${esc(outcome||"Not recorded")}</span></p>
             <h3>Inspection checklist</h3>
             <table><thead><tr><th>Check</th><th>Result</th><th>Comments / defect reference</th></tr></thead><tbody>${checkRows}</tbody></table>
             <h3>Defects / corrective actions</h3>
@@ -254,7 +259,18 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
         img.onload=resolve;img.onerror=resolve;
       })));
       if(document.fonts?.ready)await document.fonts.ready;
-      window.print();
+       const originalParent=print.parentNode;
+       const originalNext=print.nextSibling;
+       document.body.appendChild(print);
+       const restorePrintNode=()=>{
+         if(originalParent){
+           if(originalNext&&originalNext.parentNode===originalParent)originalParent.insertBefore(print,originalNext);
+           else originalParent.appendChild(print);
+         }
+         window.removeEventListener("afterprint",restorePrintNode);
+       };
+       window.addEventListener("afterprint",restorePrintNode,{once:true});
+       window.print();
     };await search();}
   (async()=>{try{await loadBase();await loadInspections();activeTab="dashboard";render();}catch(e){content.innerHTML=`<p role="alert">Could not initialise PUWER dashboard: ${esc(e.message)}</p>`;}})();
   return {refresh:async()=>{await loadBase();await loadInspections();render();},destroy:()=>{formMount?.destroy?.();document.removeEventListener("click",handlePhotoClick);root.innerHTML="";}};
