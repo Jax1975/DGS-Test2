@@ -63,7 +63,7 @@ import { mountSiteRegister } from "./modules/site-register.js";
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
 });
-const ROLES = ["Super Admin","Admin","Commercial","Estimating","Plant","Manager","Supervisor","Engineer","Operator","office","Design Team","Client","Health & Safety"];
+const ROLES = ["Super Admin","Admin","Commercial","Estimating","Plant","Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"];
 const APP_LIST = [
   ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Register"],["site_register","Site Register"],
   ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Site Inspections"],
@@ -75,7 +75,7 @@ const fixedModuleAccess = (role, key) => {
   if (key === "dashboard") return true;
   if (key === "user_management") return ["Super Admin","Admin"].includes(role);
   if (key === "plant_management") return ["Super Admin","Admin","Plant"].includes(role);
-  if (key === "site_register") return ["Super Admin","Admin","Plant","Manager","Supervisor"].includes(role);
+  if (key === "site_register") return ["Super Admin","Admin","Plant","Manager","Supervisor","Cabin Team"].includes(role);
   return null;
 };
 const editableModules = APP_LIST.filter(([key]) => fixedModuleAccess("Operator", key) === null);
@@ -84,7 +84,7 @@ let session = null, profile = null, currentSection = "dashboard", plantForm = nu
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const isAdmin = () => ["Super Admin","Admin"].includes(profile?.role);
 const canManagePlant = () => ["Super Admin","Admin","Plant"].includes(profile?.role);
-const canViewSites = () => ["Super Admin","Admin","Plant","Manager","Supervisor"].includes(profile?.role);
+const canViewSites = () => ["Super Admin","Admin","Plant","Manager","Supervisor","Cabin Team"].includes(profile?.role);
 const isSuper = () => profile?.role === "Super Admin";
 const notify = (msg) => window.alert(msg);
 const log = async (action, targetId = null, details = {}) => {
