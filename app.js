@@ -71,6 +71,14 @@ const APP_LIST = [
   ["commercial","Commercial"],["estimating","Estimating"],["design","Design"],
   ["documents","Document Management"],["training","Training & Competency"],["handbook","Company Handbook"],["toolbox_talks","Toolbox Talks"],["user_management","User Management"]
 ];
+const fixedModuleAccess = (role, key) => {
+  if (key === "dashboard") return true;
+  if (key === "user_management") return ["Super Admin","Admin"].includes(role);
+  if (key === "plant_management") return ["Super Admin","Admin","Plant"].includes(role);
+  if (key === "site_register") return ["Super Admin","Admin","Plant","Manager","Supervisor"].includes(role);
+  return null;
+};
+const editableModules = APP_LIST.filter(([key]) => fixedModuleAccess("Operator", key) === null);
 const app = document.querySelector("#app");
 let session = null, profile = null, currentSection = "dashboard", plantForm = null;
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -99,10 +107,11 @@ async function getPermissions() {
   for (const [key] of APP_LIST) result[key] = key === "dashboard";
   for (const row of roleRows || []) result[row.app_key] = row.allowed;
   for (const row of userRows || []) result[row.app_key] = row.allowed;
-  if (isAdmin()) result.user_management = true;
-  // Plant Management is a separate privileged workspace; hired-plant entry remains available through PUWER Plant Checks.
-  result.plant_management = canManagePlant();
-  result.site_register = canViewSites();
+  // Preserve the existing protected workspace eligibility, irrespective of saved flags.
+  for (const [key] of APP_LIST) {
+    const fixed = fixedModuleAccess(profile.role,key);
+    if (fixed !== null) result[key] = fixed;
+  }
   return result;
 }
 async function edge(action, payload = {}) {
@@ -243,7 +252,7 @@ async function userManagement() {
   currentSection = "user_management";
   const { data: users, error } = await supabase.from("dgs_profiles").select("id,full_name,email,role,status,company,created_at").is("deleted_at", null).order("full_name");
   if (error) return shell(`<section class="card error">${esc(error.message)}</section>`, "User Management");
-shell(`<section class="card"><div class="section-heading"><h2>Users</h2><div style="display:flex;gap:8px"><button class="btn danger" id="deleted-users" style="display:none">Deleted Users</button><button class="btn primary" id="add-user">Invite user</button></div></div><div class="filters"><label class="field">Search by name or email<input id="user-search" placeholder="Search users…"></label><label class="field">Filter by role<select id="role-filter"><option value="">All roles</option>${ROLES.map(r=>`<option>${esc(r)}</option>`).join("")}</select></label></div><div class="table-wrap"><table class="users-table"><thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="user-rows"></tbody></table></div></section><section class="card"><h2>Audit history</h2><div id="audit-rows" class="empty">Loading audit history…</div></section>`, "User Management");
+shell(`<section class="card"><div class="section-heading"><h2>Users</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${isSuper()?'<button class="btn primary" id="role-access">Role permissions</button>':""}<button class="btn danger" id="deleted-users" style="display:none">Deleted Users</button><button class="btn primary" id="add-user">Invite user</button></div></div><div class="filters"><label class="field">Search by name or email<input id="user-search" placeholder="Search users…"></label><label class="field">Filter by role<select id="role-filter"><option value="">All roles</option>${ROLES.map(r=>`<option>${esc(r)}</option>`).join("")}</select></label></div><div class="table-wrap"><table class="users-table"><thead><tr><th>Name</th><th>Company</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody id="user-rows"></tbody></table></div></section><section class="card"><h2>Audit history</h2><div id="audit-rows" class="empty">Loading audit history…</div></section>`, "User Management");
   const deletedUsersButton = document.querySelector("#deleted-users");
 if (deletedUsersButton) deletedUsersButton.style.display = isSuper() ? "inline-block" : "none";
   const rows = document.querySelector("#user-rows");
@@ -290,6 +299,7 @@ if (!email.includes("@") || !email.split("@")[1].includes(".")) return notify("P
   };
   document.querySelector("#user-search").oninput = render; document.querySelector("#role-filter").onchange = render; render();
   document.querySelector("#add-user").onclick = inviteUser;
+  const roleAccessButton = document.querySelector("#role-access"); if (roleAccessButton) roleAccessButton.onclick = () => editRolePermissions(users || []);
 document.querySelector("#deleted-users").onclick = async () => {
   if (!isSuper()) return;
 
@@ -420,25 +430,101 @@ async function inviteUser() {
   const full_name = prompt("User's full name:") || ""; const role = prompt(`Choose role:\n${ROLES.join(", ")}`, "Operator"); if (!ROLES.includes(role)) return notify("Invalid role.");
   try { await edge("invite_user", { email: email.trim().toLowerCase(), full_name, role }); notify("Invitation sent. The user must confirm their email and await approval if required."); userManagement(); } catch(e){notify(e.message);}
 }
+async function editRolePermissions(users) {
+  if (!isSuper()) return;
+  const overlay = document.createElement("div"); overlay.className = "modal-backdrop";
+  overlay.innerHTML = `<section class="modal card"><div class="section-heading"><h2>Role permissions</h2><button type="button" class="btn secondary" data-close>Close</button></div>
+    <p class="muted">Set default module access for each role. Personal overrides take priority unless you explicitly apply the defaults to everyone.</p>
+    <label class="field">Select role<select data-role>${ROLES.map(r=>`<option ${r==="Operator"?"selected":""}>${esc(r)}</option>`).join("")}</select></label>
+    <p class="muted" data-count></p>
+    <form data-role-form><div class="permission-grid" data-modules></div>
+    <p class="muted">Dashboard and protected workspaces retain their existing role rules (Plant Register, Site Register and User Management).</p>
+    <label class="permission-item"><input type="checkbox" name="clear_overrides"> Apply to all users of this role, removing their personal overrides for the configurable modules above</label>
+    <div class="modal-actions"><button type="button" class="btn secondary" data-close>Cancel</button><button class="btn primary" type="submit" disabled>Save role permissions</button></div><p class="error" data-error role="status"></p></form></section>`;
+  document.body.append(overlay);
+  const roleSelect=overlay.querySelector("[data-role]"), form=overlay.querySelector("form"), host=overlay.querySelector("[data-modules]"), error=overlay.querySelector("[data-error]"), submit=form.querySelector("[type=submit]");
+  let sequence=0, loadedRole=null, saving=false;
+  const close=()=>{if(!saving)overlay.remove();};
+  overlay.querySelectorAll("[data-close]").forEach(b=>b.onclick=close);
+  async function load(){
+    const request=++sequence, role=roleSelect.value;
+    loadedRole=null; submit.disabled=true; error.textContent=""; form.elements.clear_overrides.checked=false; host.textContent="Loading permissions…";
+    overlay.querySelector("[data-count]").textContent=`${users.filter(u=>u.role===role).length} current accounts with this role (including blocked/pending accounts).`;
+    const {data,error:err}=await supabase.from("dgs_role_permissions").select("app_key,allowed").eq("role",role);
+    if(request!==sequence || !overlay.isConnected)return;
+    if(err){host.textContent="";error.textContent=err.message;return;}
+    const defaults=Object.fromEntries((data||[]).map(x=>[x.app_key,x.allowed]));
+    host.innerHTML=APP_LIST.map(([key,label])=>{
+      const fixed=fixedModuleAccess(role,key);
+      return fixed===null?`<label class="permission-item"><input type="checkbox" name="permission" value="${key}" ${defaults[key]?"checked":""}> <span>${esc(label)}</span></label>`:`<label class="permission-item"><input type="checkbox" ${fixed?"checked":""} disabled> <span>${esc(label)} <small class="muted">(fixed)</small></span></label>`;
+    }).join("");
+    loadedRole=role;submit.disabled=false;
+  }
+  roleSelect.onchange=load;
+  form.onsubmit=async e=>{
+    e.preventDefault();if(saving||loadedRole!==roleSelect.value)return;
+    const fd=new FormData(form), role=loadedRole, reset=fd.has("clear_overrides");
+    const values=new Set(fd.getAll("permission"));
+    if(!confirm(reset?`Save defaults for ${role} and remove personal overrides for all current ${role} users? This will replace their personalised module access.`:`Save the default module access for ${role}? Existing personalised overrides will be retained.`))return;
+    saving=true;submit.disabled=true;roleSelect.disabled=true; error.textContent="Saving…";
+    try{
+      const {error:err}=await supabase.rpc("dgs_save_role_permissions_v83",{p_role:role,p_permissions:editableModules.map(([app_key])=>({app_key,allowed:values.has(app_key)})),p_clear_overrides:reset});
+      if(err)throw err;
+      overlay.remove();notify("Role permissions saved. Users will see changes when they refresh or sign in again.");try{permissions=await getPermissions();await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
+    }catch(err){error.textContent=err.message;}
+    finally{saving=false;submit.disabled=false;roleSelect.disabled=false;}
+  };
+  load();
+}
 async function editUser(user) {
   if (!user) return;
   if (user.role === "Super Admin" && !isSuper()) return notify("Only a Super Admin can modify a Super Admin account.");
   const [{data: rolePerms,error:rpErr},{data:userPerms,error:upErr}] = await Promise.all([
-    supabase.from("dgs_role_permissions").select("app_key,allowed").eq("role",user.role),
+    supabase.from("dgs_role_permissions").select("role,app_key,allowed"),
     supabase.from("dgs_user_permissions").select("app_key,allowed").eq("user_id",user.id)
   ]);
   if (rpErr || upErr) return notify((rpErr || upErr).message);
-  const current = Object.fromEntries((rolePerms||[]).map(x=>[x.app_key,x.allowed]));
-  for (const x of userPerms||[]) current[x.app_key]=x.allowed;
+  const overrides=Object.fromEntries((userPerms||[]).map(x=>[x.app_key,x.allowed?"allow":"deny"]));
+  const defaultsFor=(role,key)=>(rolePerms||[]).some(x=>x.role===role&&x.app_key===key&&x.allowed===true);
   const roleOptions = ROLES.filter(r => isSuper() || r !== "Super Admin");
   const overlay = document.createElement("div"); overlay.className="modal-backdrop";
   overlay.innerHTML = `<section class="modal card"><div class="section-heading"><h2>Edit user access</h2><button type="button" class="btn secondary" id="close-edit">Close</button></div>
     <form id="edit-user-form"><label class="field">Full name<input name="full_name" value="${esc(user.full_name || "")}" required></label><label class="field">Company<input name="company" value="${esc(user.company || "")}" placeholder="Enter employer / company"></label><label class="field">Role<select name="role">${roleOptions.map(r=>`<option ${r===user.role?"selected":""}>${esc(r)}</option>`).join("")}</select></label>
-    <h3>Application access</h3><p class="muted">Tick each application this user can access. These settings override the role defaults.</p><div class="permission-grid">${APP_LIST.map(([key,label])=>`<label class="permission-item"><input type="checkbox" name="permission" value="${key}" ${current[key] ? "checked" : ""}> <span>${esc(label)}</span></label>`).join("")}</div>
-    <div class="modal-actions"><button type="button" class="btn secondary" id="cancel-edit">Cancel</button><button class="btn primary" type="submit">Save permissions</button></div><p class="error" id="edit-error"></p></form></section>`;
+    <h3>Application access</h3><p class="muted">Use role default follows future changes to the role. Allow and Deny are personal exceptions. Existing personal settings are retained unless you change them.</p>
+    <button type="button" class="btn secondary" data-inherit>Use role defaults for all configurable modules</button><div class="permission-grid" data-modules></div>
+    <div class="modal-actions"><button type="button" class="btn secondary" id="cancel-edit">Cancel</button><button class="btn primary" type="submit">Save permissions</button></div><p class="error" id="edit-error" role="status"></p></form></section>`;
   document.body.append(overlay);
-  const close=()=>overlay.remove(); overlay.querySelector("#close-edit").onclick=close; overlay.querySelector("#cancel-edit").onclick=close;
-  overlay.querySelector("#edit-user-form").onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget),role=String(fd.get("role"));if(role==="Super Admin"&&!isSuper())return overlay.querySelector("#edit-error").textContent="Only a Super Admin can assign this role.";const allowed=new Set(fd.getAll("permission"));const permissions=APP_LIST.map(([app_key])=>({app_key,allowed:allowed.has(app_key)}));try{await edge("update_user",{user_id:user.id,role,full_name:fd.get("full_name"),company:fd.get("company"),permissions});close();await userManagement();}catch(err){overlay.querySelector("#edit-error").textContent=err.message;}};
+  const form=overlay.querySelector("form"), roleSelect=form.elements.role, modules=overlay.querySelector("[data-modules]"), error=overlay.querySelector("#edit-error"), submit=form.querySelector("[type=submit]");
+  let saving=false;
+  const close=()=>{if(!saving)overlay.remove();};
+  overlay.querySelector("#close-edit").onclick=close;overlay.querySelector("#cancel-edit").onclick=close;
+  function renderModules(){
+    const role=roleSelect.value;
+    modules.innerHTML=APP_LIST.map(([key,label])=>{
+      const fixed=fixedModuleAccess(role,key);
+      if(fixed!==null)return `<div class="permission-item"><span>${esc(label)} — ${fixed?"Available":"Unavailable"} (fixed)</span></div>`;
+      const v=overrides[key]||"inherit";
+      return `<label class="field" style="margin:4px 0">${esc(label)}<select data-module="${key}"><option value="inherit" ${v==="inherit"?"selected":""}>Use role default (${defaultsFor(role,key)?"Allow":"Deny"})</option><option value="allow" ${v==="allow"?"selected":""}>Allow</option><option value="deny" ${v==="deny"?"selected":""}>Deny</option></select></label>`;
+    }).join("");
+    modules.querySelectorAll("[data-module]").forEach(el=>el.onchange=()=>overrides[el.dataset.module]=el.value);
+  }
+  roleSelect.onchange=renderModules;
+  form.querySelector("[data-inherit]").onclick=()=>{for(const [key] of editableModules)overrides[key]="inherit";renderModules();};
+  renderModules();
+  form.onsubmit=async e=>{
+    e.preventDefault();if(saving)return;
+    const fd=new FormData(form),role=String(fd.get("role"));
+    if(role==="Super Admin"&&!isSuper())return error.textContent="Only a Super Admin can assign this role.";
+    const values=editableModules.filter(([key])=>["allow","deny"].includes(overrides[key])).map(([app_key])=>({app_key,allowed:overrides[app_key]==="allow"}));
+    saving=true;submit.disabled=true;error.textContent="Saving…";
+    try{
+      const {error:err}=await supabase.rpc("dgs_save_user_permissions_v83",{p_user_id:user.id,p_role:role,p_full_name:String(fd.get("full_name")),p_company:String(fd.get("company")),p_permissions:values});
+      if(err)throw err;
+      overlay.remove();
+      try{if(user.id===profile.id){profile=await getProfile(profile.id);permissions=await getPermissions();}await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
+    }catch(err){error.textContent=err.message;}
+    finally{saving=false;submit.disabled=false;}
+  };
 }
 async function handbookModule() {
   currentSection = "handbook";
