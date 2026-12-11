@@ -126,7 +126,7 @@ function authView(message = "", view = "login") {
     <form id="auth-form">
       ${view === "register" ? '<label class="field">Full name<input name="full_name" autocomplete="name" required></label><label class="field">Company<input name="company" autocomplete="organization" required placeholder="Enter your employer / company"></label>' : ""}
       <label class="field">Email address<input name="email" type="email" autocomplete="email" required></label>
-      ${view === "login" || view === "register" ? `<label class="field">Password<input name="password" type="password" autocomplete="${view === "login" ? "current-password" : "new-password"}" minlength="6" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" title="Enter exactly six digits" required></label>` : ""}
+      ${view === "login" || view === "register" ? `<label class="field">Password<input name="password" type="password" autocomplete="${view === "login" ? "current-password" : "new-password"}" minlength="6" maxlength="6" ${view === "register" ? 'inputmode="numeric" pattern="[0-9]{6}" title="Enter exactly six digits"' : 'inputmode="numeric"'} required></label>` : ""}
       ${view === "register" ? '<label class="field">Confirm password<input name="confirm" type="password" autocomplete="new-password" minlength="6" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" title="Enter exactly six digits" required></label>' : ""}
       <p class="error" role="alert">${esc(message)}</p>
       <button class="btn primary full" type="submit">${view === "login" ? "Login" : view === "register" ? "Request account" : "Send reset email"}</button>
@@ -138,6 +138,15 @@ function authView(message = "", view = "login") {
   document.querySelector("#tab-register").onclick = () => authView("", "register");
   document.querySelector("#forgot")?.addEventListener("click", () => authView("", "forgot"));
   document.querySelector("#back-login")?.addEventListener("click", () => authView());
+  const isAlphaEmail = email => /^user[1-6][a-e]@dgs-alpha\.invalid$/.test(email.trim().toLowerCase());
+  if (view === "login") {
+    const emailInput = document.querySelector('#auth-form [name="email"]');
+    const passwordInput = document.querySelector('#auth-form [name="password"]');
+    const updateKeyboard = () => passwordInput.inputMode = isAlphaEmail(emailInput.value) ? "text" : "numeric";
+    emailInput.addEventListener("input", updateKeyboard);
+    emailInput.addEventListener("change", updateKeyboard);
+    updateKeyboard();
+  }
   document.querySelector("#auth-form").onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(e.currentTarget), email = String(fd.get("email")).trim().toLowerCase();
     const password = String(fd.get("password") || "");
@@ -162,7 +171,7 @@ function authView(message = "", view = "login") {
 });
         if (error) throw error; authView("Registration submitted. Check your email if confirmation is enabled; an administrator must approve your account."); return;
       }
-      if (!/^[0-9]{6}$/.test(password)) throw new Error("Use exactly six digits for the test password.");
+      if (isAlphaEmail(email) ? password.length !== 6 : !/^[0-9]{6}$/.test(password)) throw new Error(isAlphaEmail(email) ? "Enter the six-character Alpha trial password." : "Use exactly six digits for the test password.");
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
     } catch (err) { authView(err.message, view); }
