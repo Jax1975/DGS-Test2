@@ -4,7 +4,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
   if (!root) throw new Error('Site Register mount target not found');
   const canArchive = ['Super Admin', 'Admin'].includes(profile?.role);
   const canEdit = canArchive || profile?.role === 'Plant';
-  if (!supabase || !profile || profile.status !== 'active' || !['Super Admin','Admin','Plant','Manager','Supervisor'].includes(profile.role)) {
+  if (!supabase || !profile || profile.status !== 'active' || !['Super Admin','Admin','Plant','Manager','Supervisor','Cabin Team'].includes(profile.role)) {
     throw new Error('You do not have permission to access the Site Register.');
   }
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
