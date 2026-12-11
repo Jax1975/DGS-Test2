@@ -76,6 +76,7 @@ let session = null, profile = null, currentSection = "dashboard", plantForm = nu
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const isAdmin = () => ["Super Admin","Admin"].includes(profile?.role);
 const canManagePlant = () => ["Super Admin","Admin","Plant"].includes(profile?.role);
+const canViewSites = () => ["Super Admin","Admin","Plant","Manager","Supervisor"].includes(profile?.role);
 const isSuper = () => profile?.role === "Super Admin";
 const notify = (msg) => window.alert(msg);
 const log = async (action, targetId = null, details = {}) => {
@@ -101,7 +102,7 @@ async function getPermissions() {
   if (isAdmin()) result.user_management = true;
   // Plant Management is a separate privileged workspace; hired-plant entry remains available through PUWER Plant Checks.
   result.plant_management = canManagePlant();
-  result.site_register = isAdmin();
+  result.site_register = canViewSites();
   return result;
 }
 async function edge(action, payload = {}) {
@@ -808,7 +809,7 @@ function canvasHasInk(canvas){const d=canvas.getContext("2d").getImageData(0,0,c
 function signatureBlob(canvas){return new Promise(resolve=>canvas.toBlob(resolve,"image/png"));}
 
 function openSiteRegister() {
-  if (!isAdmin()) return notify("Only Super Admin and Admin can manage sites.");
+  if (!canViewSites()) return notify("You do not have permission to access the Site Register.");
   currentSection = "site_register";
   shell('<section class="card"><div id="site-register-host"></div></section>', "Site Register");
   plantForm?.destroy?.();
