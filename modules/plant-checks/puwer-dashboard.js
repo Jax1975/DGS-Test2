@@ -1,3 +1,4 @@
+import { sortedDropdown } from "../dropdown-sort.js";
 import { mountPlantChecks } from "./plant-checks.js";
 import { UNIVERSAL_CHECKS, PLANT_SPECIFIC_CHECKS } from "./plant-checks-data.js";
 
@@ -119,7 +120,7 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
       supabase.from("dgs_sites").select("id,site_name,active").eq("active",true).order("site_name"),
       supabase.from("plants").select("id,asset_type,site_id,plant_type,make_model,serial_number,fleet_number,hirer,active").eq("active",true).order("plant_type")
     ]);
-    if(se)throw se;if(pe)throw pe;sites=s||[];plants=p||[];
+    if(se)throw se;if(pe)throw pe;sites=sortedDropdown(s,site=>site.site_name);plants=p||[];
     const people = await callAdmin("list_plant_supervisors");
     supervisors = people.supervisors || [];
   }
@@ -201,10 +202,10 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
     };
   }
   function createView(){
-    const plantOptions = plants.map((p, i) => {
+    const plantOptions = sortedDropdown(plants.map((p, i) => {
       const label = `${p.plant_type} — ${p.make_model}${p.fleet_number ? ` (${p.fleet_number})` : ""}${p.hirer ? ` · ${p.hirer}` : ""}${plants.filter(x => `${x.plant_type} — ${x.make_model}${x.fleet_number ? ` (${x.fleet_number})` : ""}${x.hirer ? ` · ${x.hirer}` : ""}` === `${p.plant_type} — ${p.make_model}${p.fleet_number ? ` (${p.fleet_number})` : ""}${p.hirer ? ` · ${p.hirer}` : ""}`).length > 1 ? ` · ${p.id.slice(0,6)}` : ""}`;
       return { id: p.id, label };
-    });
+    }), option => option.label);
     content.innerHTML=`<section class="pd-card"><h3>Start a daily PUWER inspection</h3><div class="pd-grid"><label class="pd-field">Search and select active plant<input id="pd-plant" list="pd-plant-options" placeholder="Type plant, make, model or fleet number..." autocomplete="off"><datalist id="pd-plant-options">${plantOptions.map(o=>`<option value="${esc(o.label)}"></option>`).join("")}</datalist></label><label class="pd-field" id="pd-site-wrap">Select current site<select id="pd-site" required><option value="">Choose a site...</option>${sites.map(s=>`<option value="${s.id}">${esc(s.site_name)}</option>`).join("")}</select></label></div><p class="pd-muted" id="pd-plant-note">Search for a plant asset. Selecting an asset starts the inspection; select the site where the plant is currently working. You can change it whenever the plant moves.</p></section><div id="pd-form-host"></div>`;
     const plantSelect=content.querySelector("#pd-plant"), siteSelect=content.querySelector("#pd-site"), note=content.querySelector("#pd-plant-note"), host=content.querySelector("#pd-form-host");
     const selectedPlant=()=>plantOptions.find(o=>o.label===plantSelect.value)?.id;

@@ -1,3 +1,4 @@
+import { sortedDropdown } from "../dropdown-sort.js";
 import { UNIVERSAL_CHECKS, PLANT_SPECIFIC_CHECKS } from "./plant-checks-data.js";
 
 /**
@@ -16,7 +17,8 @@ export function mountPlantChecks(target, options = {}) {
   data.comments ||= {};
   data.photos ||= {};
   data.defects ||= [];
-  const types = Object.keys(PLANT_SPECIFIC_CHECKS);
+  const originalTypes = Object.keys(PLANT_SPECIFIC_CHECKS);
+  const types = sortedDropdown(originalTypes);
   const localStamp = (d = new Date()) => ({
     date: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`,
     time: `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`
@@ -35,7 +37,7 @@ export function mountPlantChecks(target, options = {}) {
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
   }[c]));
-  const selectedType = data.details.plantType || types[0];
+  const selectedType = data.details.plantType || originalTypes[0];
   const statusOptions = [
     ["Fit for use","Fit for use"],
     ["Fit for use with recorded minor defect(s)","Fit for use with recorded minor defect(s)"],
@@ -117,9 +119,9 @@ export function mountPlantChecks(target, options = {}) {
           <h2>Inspection outcome and sign-off</h2>
           <div class="pc-grid">
             <label>Plant status<select name="status" required><option value="">Select plant status...</option>
-              ${statusOptions.map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
+              ${sortedDropdown(statusOptions, ([v,l])=>l).map(([v,l])=>`<option value="${esc(v)}" ${data.status===v?"selected":""}>${esc(l)}</option>`).join("")}
             </select></label>
-            <label>Supervisor / authorised person<input name="signoffSupervisor" list="pc-supervisor-options" value="${esc(data.details.signoffSupervisor||"")}" placeholder="Search supervisor or manager..." autocomplete="off"><datalist id="pc-supervisor-options">${(options.supervisors||[]).map(person=>`<option value="${esc(person.name)}" label="${esc(person.role)}${person.email?` · ${esc(person.email)}`:""}" data-user-id="${esc(person.id)}"></option>`).join("")}</datalist></label>
+            <label>Supervisor / authorised person<input name="signoffSupervisor" list="pc-supervisor-options" value="${esc(data.details.signoffSupervisor||"")}" placeholder="Search supervisor or manager..." autocomplete="off"><datalist id="pc-supervisor-options">${sortedDropdown(options.supervisors, person=>person.name).map(person=>`<option value="${esc(person.name)}" label="${esc(person.role)}${person.email?` · ${esc(person.email)}`:""}" data-user-id="${esc(person.id)}"></option>`).join("")}</datalist></label>
             ${field("Supervisor date / time","supervisorDateTime",toLocalDateTime(data.details.supervisorDateTime),"datetime-local" ) .replace("<input", "<input readonly") }
           </div>
           <p class="pc-declaration">Operator declaration: I have completed the applicable checks and reported all defects.</p>
