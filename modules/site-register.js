@@ -4,9 +4,11 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
   if (!root) throw new Error('Site Register mount target not found');
   const canArchive = ['Super Admin', 'Admin'].includes(profile?.role);
   const canEdit = canArchive || profile?.role === 'Plant';
-  if (!supabase || !profile || profile.status !== 'active' || !['Super Admin','Admin','Plant','Manager','Supervisor','Cabin Team'].includes(profile.role)) {
+  if (!supabase || !profile || profile.status !== 'active' || !['Super Admin','Admin','Commercial','Estimating','Plant','Manager','Supervisor','Cabin Team','Engineer','Operator','office','Design Team','Client','Health & Safety'].includes(profile.role)) {
     throw new Error('You do not have permission to access the Site Register.');
   }
+  // Read-only roles may share the saved details, except Operators.
+  const canEmailDetails = profile.role !== 'Operator';
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let activeSites = [], archivedSites = [], busy = false, tab = 'active';
   root.innerHTML = `
@@ -101,6 +103,44 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
     const validWords = /^[^./\s]+\.[^./\s]+\.[^./\s]+$/u.test(words);
     return `<div class="sr-links">${address ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${esc(encodeURIComponent(address))}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>` : ''}${validWords ? `<a href="https://what3words.com/${esc(encodeURIComponent(words))}" target="_blank" rel="noopener noreferrer">Open in what3words</a>` : ''}</div>`;
   };
+  // Draft only: no automatic sending, recipient or server email credentials.
+  // Use the saved values rather than unsaved edits in the form.
+  const buildSiteEmail = (site, details, contacts) => {
+    const clean = v => String(v ?? '').trim();
+    const address = ['address_line_1','address_line_2','town_city','county','postcode'].map(k=>clean(details[k])).filter(Boolean);
+    const words = clean(details.what3words).replace(/^\/\/\//,'');
+    const validWords = /^[^./\s]+\.[^./\s]+\.[^./\s]+$/u.test(words);
+    const lines = [
+      'DYNAMIC GROUND SOLUTIONS',
+      'Site details',
+      '',
+      'Site / project: ' + clean(site.site_name),
+      'Status: ' + (site.active ? 'Active site' : 'Archived site'),
+      '',
+      'Site address:',
+      ...(address.length ? address : ['Not recorded']),
+      '',
+      'what3words: ' + (validWords ? '///' + words : 'Not recorded'),
+      ...(address.length ? ['Google Maps: https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address.join(', '))] : []),
+      ...(validWords ? ['what3words map: https://what3words.com/' + encodeURIComponent(words)] : []),
+      '',
+      'Site access instructions / notes:',
+      clean(details.access_notes) || 'Not recorded',
+      '',
+      'Site contacts:'
+    ];
+    if (!contacts.length) lines.push('No contacts recorded.');
+    contacts.forEach((contact,index)=>{
+      lines.push('', (contact.is_primary ? 'Primary contact' : 'Contact ' + (index+1)) + ': ' + clean(contact.contact_name));
+      for (const [key,label] of contactFields.slice(1)) {
+        const value=clean(contact[key]);
+        if(value) lines.push(label+': '+value);
+      }
+    });
+    const subject = 'DGS Site Details – ' + clean(site.site_name).replace(/[\r\n]+/g,' ');
+    const body = lines.join('\n').replace(/\r\n|\r|\n/g,'\r\n');
+    return 'mailto:?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+  };
   let detailRequest = 0;
   async function openDetails(id) {
     if (busy) return;
@@ -138,12 +178,36 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
           <h3>Site contacts</h3><div data-contacts></div>
           ${canEdit?'<button type="button" class="sr-btn" data-add-contact>+ Add additional contact</button>':''}
           <p class="sr-status" data-detail-status role="status" aria-live="polite"></p>
-          <div class="sr-toolbar">${canEdit?'<button type="button" class="sr-btn" data-close>Cancel</button><button class="sr-btn primary" type="submit">Save site details</button>':'<button type="button" class="sr-btn" data-close>Close</button>'}</div>
+          <div class="sr-toolbar">
+            <button type="button" class="sr-btn" data-close>${canEdit?'Cancel':'Close'}</button>
+            <div class="sr-detail-actions">
+              ${canEmailDetails?'<button type="button" class="sr-btn primary" data-email-details>Email site details</button>':''}
+              ${canEdit?'<button class="sr-btn primary" type="submit">Save site details</button>':''}
+            </div>
+          </div>
         </form>`;
       const form = dialog.querySelector('form');
       if (canEdit) form.querySelector('[name=site_name]').required = true;
       const host = dialog.querySelector('[data-contacts]');
-      let saving = false;
+      let saving = false, dirty = false;
+      if(canEdit){
+        form.addEventListener('input',()=>{dirty=true;});
+        form.addEventListener('change',()=>{dirty=true;});
+      }
+      if(canEmailDetails)dialog.querySelector('[data-email-details]').onclick=()=>{
+        if(saving)return;
+        const status=dialog.querySelector('[data-detail-status]');
+        if(dirty){
+          status.textContent='Save your site changes and reopen the site before emailing the details.';
+          return;
+        }
+        try{
+          window.location.href=buildSiteEmail(site,details,contacts);
+          status.textContent='If your email app opens, enter the recipient, review the details and send.';
+        }catch(err){
+          status.textContent='Could not open the email draft. Check your default email app.';
+        }
+      };
       dialog.oncancel = e => { if (saving) e.preventDefault(); };
       dialog.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(!saving)dialog.close();});
       const addContact = (contact = {}) => {
@@ -156,12 +220,13 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
         node.innerHTML=`<div class="sr-toolbar"><strong>${canEdit?'Contact':esc(contact.contact_name || 'Contact')}</strong>${canEdit?'<button type="button" class="sr-btn danger" data-remove>Remove contact</button>':contact.is_primary?'<span class="sr-muted">Primary contact</span>':''}</div><div class="sr-grid">${contactFields.map(f=>field(f,contact[f[0]],canEdit,true)).join('')}</div>${canEdit?`<label data-primary><input type="radio" name="primary_contact" ${contact.is_primary?'checked':''}> Primary site contact</label>`:''}${links}`;
         host.querySelector('[data-empty]')?.remove();
         host.append(node);
-        if(canEdit)node.querySelector('[data-remove]').onclick=()=>{node.remove();if(!host.children.length)host.innerHTML='<p class="sr-muted" data-empty>No contacts added.</p>';};
+        if(canEdit)node.querySelector('[data-remove]').onclick=()=>{dirty=true;node.remove();if(!host.children.length)host.innerHTML='<p class="sr-muted" data-empty>No contacts added.</p>';};
       };
       if (!contacts.length) host.innerHTML='<p class="sr-muted" data-empty>No contacts added.</p>';
       contacts.forEach(addContact);
-      if(!canEdit)return;
-      dialog.querySelector('[data-add-contact]').onclick=()=>addContact({is_primary:!host.querySelector('.sr-contact')});
+      // View-only forms must never initiate a save, including implicit submissions.
+      if(!canEdit){form.onsubmit=e=>e.preventDefault();return;}
+      dialog.querySelector('[data-add-contact]').onclick=()=>{dirty=true;addContact({is_primary:!host.querySelector('.sr-contact')});};
       form.onsubmit=async e=>{
         e.preventDefault();if(saving)return;
         const status=dialog.querySelector('[data-detail-status]');
