@@ -75,7 +75,7 @@ const APP_LIST = [
 const fixedModuleAccess = (role, key) => {
   if (key === "dashboard") return true;
   if (key === "user_management") return ["Super Admin","Admin"].includes(role);
-  if (key === "plant_management") return ["Super Admin","Admin","Plant"].includes(role);
+  if (key === "plant_management") return ["Super Admin","Admin","Plant","Manager"].includes(role);
   if (key === "site_register") return ["Super Admin","Admin","Plant","Manager","Supervisor","Cabin Team"].includes(role);
   return null;
 };
@@ -85,6 +85,7 @@ let session = null, profile = null, currentSection = "dashboard", plantForm = nu
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const isAdmin = () => ["Super Admin","Admin"].includes(profile?.role);
 const canManagePlant = () => ["Super Admin","Admin","Plant"].includes(profile?.role);
+const canOpenPlantRegister = () => canManagePlant() || profile?.role === "Manager";
 const canViewSites = () => ["Super Admin","Admin","Plant","Manager","Supervisor","Cabin Team"].includes(profile?.role);
 const isSuper = () => profile?.role === "Super Admin";
 const notify = (msg) => window.alert(msg);
@@ -924,7 +925,7 @@ function openPlantChecks() {
   });
 }
 function openPlantManagement() {
-  if (!canManagePlant()) return notify("Only Super Admin, Admin and Plant can access Plant Management.");
+  if (!canOpenPlantRegister()) return notify("Only Super Admin, Admin, Plant and Manager can access the Plant Register.");
   openPlantRegister("plant_management");
 }
 function openPlantRegister(returnTo = "plant_checks") {
