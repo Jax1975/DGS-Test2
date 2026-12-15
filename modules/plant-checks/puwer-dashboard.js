@@ -102,12 +102,12 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
       .pd-report tr{break-inside:avoid;page-break-inside:avoid}
       .pd-report .pd-report-generated{font-size:9px;color:#52665a}
     }
-  </style><div class="pd-wrap"><div class="pd-head"><div><h2 style="margin:0">PUWER Plant Checks</h2><p class="pd-muted">Daily inspection dashboard — one completed inspection per active asset per calendar day.</p></div><button class="pd-btn primary" data-back>← Back to dashboard</button></div><nav class="pd-tabs" aria-label="PUWER sections"></nav><div id="pd-content"></div><div class="pd-report" id="pd-print"></div></div>`;
+  </style><div class="pd-wrap"><div class="pd-head"><div><h2 style="margin:0">PUWER Plant Checks</h2><p class="pd-muted">Daily inspection dashboard — one completed inspection per active asset per calendar day.</p></div><button class="pd-btn primary" data-back>← DGS App Dashboard</button></div><nav class="pd-tabs" aria-label="PUWER sections"></nav><div id="pd-content"></div><div class="pd-report" id="pd-print"></div></div>`;
   const content = root.querySelector("#pd-content"), tabs = root.querySelector(".pd-tabs");
   root.querySelector("[data-back]").onclick = () => { formMount?.destroy?.(); onBack?.(); };
   const tabList = () => canManage
-    ? [["dashboard","Dashboard"], ...(activeTab === "create" ? [] : [["create","Create inspection"]]), ["history","Inspection history"], ["report","Create report"]]
-    : [["dashboard","Dashboard"], ...(activeTab === "create" ? [] : [["create","Create inspection"]])];
+    ? [["dashboard","PUWER Dashboard"], ...(activeTab === "create" ? [] : [["create","Create inspection"]]), ["history","Inspection history"], ["report","Create report"]]
+    : [["dashboard","PUWER Dashboard"], ...(activeTab === "create" ? [] : [["create","Create inspection"]])];
   function drawTabs(){tabs.innerHTML=tabList().map(([k,l])=>`<button type="button" data-tab="${k}" aria-selected="${activeTab===k}">${l}</button>`).join("");tabs.querySelectorAll("button").forEach(b=>b.onclick=()=>{activeTab=b.dataset.tab;render();});}
   async function callAdmin(action, payload = {}) {
     const { data, error } = await supabase.functions.invoke("dgs-admin", { body: { action, ...payload } });
