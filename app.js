@@ -211,7 +211,7 @@ async function dashboard() {
   currentSection = "dashboard";
   const { data: tasks, error } = await supabase.from("dgs_tasks").select("id,title,description,due_date,status").eq("assigned_to", profile.id).eq("status", "outstanding").order("created_at", { ascending: false });
   if (error && error.code !== "42P01") console.warn(error);
-  const { data: notices, error: noticeError } = await supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id,app_key").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(8);
+  const { data: notices, error: noticeError } = await supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id,app_key").eq("user_id", profile.id).is("read_at", null).order("created_at", { ascending: false }).limit(8);
   if (noticeError) console.warn(noticeError);
   const { data: handbookAssignments, error: handbookError } = await supabase.from("dgs_handbook_assignments")
     .select("id,revision_id,due_date,status,task_id").eq("user_id", profile.id).order("assigned_at", { ascending: false });
