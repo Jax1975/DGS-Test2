@@ -76,7 +76,7 @@ const fixedModuleAccess = (role, key) => {
   if (key === "dashboard") return true;
   if (key === "user_management") return ["Super Admin","Admin"].includes(role);
   if (key === "plant_management") return ["Super Admin","Admin","Plant","Manager"].includes(role);
-  if (key === "site_register") return ["Super Admin","Admin","Plant","Manager","Supervisor","Cabin Team"].includes(role);
+  if (key === "site_register") return ROLES.includes(role);
   return null;
 };
 const editableModules = APP_LIST.filter(([key]) => fixedModuleAccess("Operator", key) === null);
@@ -86,7 +86,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const isAdmin = () => ["Super Admin","Admin"].includes(profile?.role);
 const canManagePlant = () => ["Super Admin","Admin","Plant"].includes(profile?.role);
 const canOpenPlantRegister = () => canManagePlant() || profile?.role === "Manager";
-const canViewSites = () => ["Super Admin","Admin","Plant","Manager","Supervisor","Cabin Team"].includes(profile?.role);
+const canViewSites = () => profile?.status === "active" && ROLES.includes(profile.role);
 const isSuper = () => profile?.role === "Super Admin";
 const notify = (msg) => window.alert(msg);
 const log = async (action, targetId = null, details = {}) => {
