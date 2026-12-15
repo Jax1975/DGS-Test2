@@ -135,3 +135,4 @@ The SQL migration `DGS-V82-Company-Handbook.sql` must already have been applied 
 - The first release targets active non-Client profiles as employees.
 - Acknowledgement records are permanent and are not editable from the app.
 - V82 remains a test build, not a production-ready replacement for V81.
+<!-- Trigger Pages rebuild -->
