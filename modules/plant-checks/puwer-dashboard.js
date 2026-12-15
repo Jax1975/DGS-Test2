@@ -91,10 +91,12 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
       .pd-report th{background:#e8f0eb;color:#173e2d;font-weight:700}
       .pd-report th,.pd-report td{border:1px solid #aebbb3;padding:6px;text-align:left;font-size:10px;vertical-align:top}
       .pd-report .pd-report-check{width:58%}
-      .pd-report .pd-report-photos{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px;align-items:flex-start}
-      .pd-report .pd-report-photos figure{margin:0;width:155px;break-inside:avoid;page-break-inside:avoid}
-      .pd-report .pd-report-photos img{display:block;max-width:145px;max-height:115px;object-fit:contain;border:1px solid #cbd5ce;padding:3px}
-      .pd-report .pd-report-photos figcaption{font-size:8px;color:#52665a;margin-top:3px}
+      /* Large print-only defect photographs, one per row. Keep each
+         photograph and caption together and preserve the image proportions. */
+      .pd-report .pd-report-photos{display:block;margin:8px 0 12px}
+      .pd-report .pd-report-photos figure{margin:0 0 14px;width:588px;max-width:100%;break-inside:avoid;page-break-inside:avoid}
+      .pd-report .pd-report-photos img{display:block;width:auto;height:auto;max-width:100%;max-height:468px;box-sizing:border-box;object-fit:contain;border:1px solid #cbd5ce;padding:3px}
+      .pd-report .pd-report-photos figcaption{font-size:10px;color:#52665a;margin-top:5px}
       .pd-report .pd-report-inspection{break-inside:auto;page-break-inside:auto;margin:0 0 18px;padding:0 0 10px;border-bottom:2px solid #dce6df}
       .pd-report .pd-report-inspection + .pd-report-inspection{break-before:page;page-break-before:always}
       .pd-report h2,.pd-report h3{break-after:avoid-page;page-break-after:avoid}
