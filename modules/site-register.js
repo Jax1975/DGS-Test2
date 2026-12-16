@@ -18,7 +18,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
       .sr-btn{border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;background:#fff;color:#172033;font:inherit;cursor:pointer}.sr-btn.primary{background:#168447;color:#fff;border-color:#168447}.sr-btn.danger{color:#9f2020;border-color:#e6b8b8}.sr-btn[data-tab="archived"],.sr-btn[data-site-action="archive"]{background:#fde9e7;color:#9d2c24;border-color:#fde9e7}.sr-btn[data-tab="archived"][aria-pressed="true"]{box-shadow:inset 0 0 0 2px #9d2c24}.sr-btn:disabled{opacity:.55;cursor:wait}
       .sr-form{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.sr-form label{display:grid;gap:6px;flex:1;min-width:220px;font-weight:600}.sr-form input{padding:10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit}
       .sr-table-wrap{overflow:auto}.sr-table{width:100%;border-collapse:collapse}.sr-table th,.sr-table td{text-align:left;padding:11px;border-bottom:1px solid #e5eaf0}.sr-table th{background:#f7f9fc}.sr-muted{color:#64748b;font-size:13px}.sr-status{min-height:20px;color:#526174;font-size:13px}
-      .sr-dialog{width:min(720px,calc(100% - 24px));max-height:90vh;overflow:auto;border:1px solid #cbd5e1;border-radius:12px;padding:20px;color:#172033;background:white;box-sizing:border-box}.sr-dialog::backdrop{background:#0f172a99}.sr-dialog h3{margin:16px 0 8px}.sr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.sr-grid label,.sr-wide{display:grid;gap:5px;font-weight:600;min-width:0}.sr-grid input,.sr-wide input,.sr-wide textarea{width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;color:#172033;background:#fff}.sr-contact{border:1px solid #dbe2ea;border-radius:8px;padding:12px;margin:10px 0}.sr-contact a,.sr-links a{color:#176b43;text-decoration:underline;overflow-wrap:anywhere}.sr-value{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400}.sr-links{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}.sr-detail-actions{display:flex;gap:6px;flex-wrap:wrap}.sr-dialog input[type=radio]{width:auto}.sr-dialog [data-primary]{display:inline-flex;align-items:center;gap:6px;margin:10px 0}
+      .sr-dialog{width:min(720px,calc(100% - 24px));max-height:90vh;overflow:auto;border:1px solid #cbd5e1;border-radius:12px;padding:20px;color:#172033;background:white;box-sizing:border-box}.sr-dialog::backdrop{background:#0f172a99}.sr-dialog h3{margin:16px 0 8px}.sr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.sr-grid label,.sr-wide{display:grid;gap:5px;font-weight:600;min-width:0}.sr-grid .sr-field-full{grid-column:1/-1}.sr-grid input,.sr-grid textarea,.sr-wide input,.sr-wide textarea{width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;color:#172033;background:#fff}.sr-contact{border:1px solid #dbe2ea;border-radius:8px;padding:12px;margin:10px 0}.sr-contact a,.sr-links a{color:#176b43;text-decoration:underline;overflow-wrap:anywhere}.sr-value{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400}.sr-links{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}.sr-detail-actions{display:flex;gap:6px;flex-wrap:wrap}.sr-dialog input[type=radio]{width:auto}.sr-dialog [data-primary]{display:inline-flex;align-items:center;gap:6px;margin:10px 0}
       @media(max-width:600px){.sr-grid{grid-template-columns:1fr}.sr-dialog{padding:12px}}
       @media(max-width:600px){.sr-card{padding:13px}.sr-table{font-size:13px}}
     </style>
@@ -84,8 +84,10 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
 
   const addressFields = [
     ['address_line_1','Address line 1',200],['address_line_2','Address line 2',200],
+    ['address_line_3','Address line 3',200],
     ['town_city','Town / City',100],['county','County',100],['postcode','Postcode',20],
-    ['what3words','what3words (///word.word.word)',200],['access_notes','Site access instructions / notes',2000]
+    ['what3words','what3words (///word.word.word)',200],
+    ['propeller_url','Propeller project URL',2048],['access_notes','Site access instructions / notes',2000]
   ];
   const contactFields = [
     ['contact_name','Contact name',160],['company','Company',160],['contact_role','Position / role',160],
@@ -93,23 +95,38 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
   ];
   const field = ([key,label,max], value, editable, contact = false) => {
     const v = value ?? '';
-    if (!editable) return `<label>${esc(label)}<span class="sr-value">${esc(v || '—')}</span></label>`;
-    const inputType = key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text';
-    return `<label>${esc(label)}${key === 'access_notes' ? `<textarea name="${key}" maxlength="${max}" rows="3">${esc(v)}</textarea>` : `<input type="${inputType}" name="${key}" maxlength="${max}" value="${esc(v)}" ${contact && key === 'contact_name' ? 'required' : ''}>`}</label>`;
+    const wide = ['address_line_3','propeller_url','access_notes'].includes(key) ? ' class="sr-field-full"' : '';
+    if (!editable) return `<label${wide}>${esc(label)}<span class="sr-value">${esc(v || '—')}</span></label>`;
+    const inputType = key === 'email' ? 'email' : key === 'phone' ? 'tel' : key === 'propeller_url' ? 'url' : 'text';
+    return `<label${wide}>${esc(label)}${key === 'access_notes' ? `<textarea name="${key}" maxlength="${max}" rows="3">${esc(v)}</textarea>` : `<input type="${inputType}" name="${key}" maxlength="${max}" value="${esc(v)}" ${key === 'propeller_url' ? 'placeholder="https://" autocomplete="off"' : ''} ${contact && key === 'contact_name' ? 'required' : ''}>`}</label>`;
   };
+  // Accept optional HTTPS project links only, never executable schemes or URL credentials.
+  const safePropellerUrl = value => {
+    const raw = String(value ?? '').trim();
+    if (!raw || raw.length > 2048 || !/^https:\/\/[^/?#@\s\x00-\x1f\x7f\\]+(?:[/?#][^\s\x00-\x1f\x7f\\]*)?$/i.test(raw)) return '';
+    try {
+      const url = new URL(raw);
+      return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? raw : '';
+    } catch {
+      return '';
+    }
+  };
+  const addressKeys = ['address_line_1','address_line_2','address_line_3','town_city','county','postcode'];
   const mapLinks = details => {
-    const address = ['address_line_1','address_line_2','town_city','county','postcode'].map(k => details[k]).filter(Boolean).join(', ');
+    const address = addressKeys.map(k => String(details[k] ?? '').trim()).filter(Boolean).join(', ');
     const words = String(details.what3words || '').replace(/^\/\/\//,'');
     const validWords = /^[^./\s]+\.[^./\s]+\.[^./\s]+$/u.test(words);
-    return `<div class="sr-links">${address ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${esc(encodeURIComponent(address))}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>` : ''}${validWords ? `<a href="https://what3words.com/${esc(encodeURIComponent(words))}" target="_blank" rel="noopener noreferrer">Open in what3words</a>` : ''}</div>`;
+    const propeller = safePropellerUrl(details.propeller_url);
+    return `<div class="sr-links">${address ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${esc(encodeURIComponent(address))}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>` : ''}${validWords ? `<a href="https://what3words.com/${esc(encodeURIComponent(words))}" target="_blank" rel="noopener noreferrer">Open in what3words</a>` : ''}${propeller ? `<a href="${esc(propeller)}" target="_blank" rel="noopener noreferrer">Open in Propeller</a>` : ''}</div>`;
   };
   // Draft only: no automatic sending, recipient or server email credentials.
   // Use the saved values rather than unsaved edits in the form.
   const buildSiteEmail = (site, details, contacts) => {
     const clean = v => String(v ?? '').trim();
-    const address = ['address_line_1','address_line_2','town_city','county','postcode'].map(k=>clean(details[k])).filter(Boolean);
+    const address = addressKeys.map(k=>clean(details[k])).filter(Boolean);
     const words = clean(details.what3words).replace(/^\/\/\//,'');
     const validWords = /^[^./\s]+\.[^./\s]+\.[^./\s]+$/u.test(words);
+    const propeller = safePropellerUrl(details.propeller_url);
     const lines = [
       'DYNAMIC GROUND SOLUTIONS',
       'Site details',
@@ -123,6 +140,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
       'what3words: ' + (validWords ? '///' + words : 'Not recorded'),
       ...(address.length ? ['Google Maps: https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address.join(', '))] : []),
       ...(validWords ? ['what3words map: https://what3words.com/' + encodeURIComponent(words)] : []),
+      ...(propeller ? ['Propeller project: ' + propeller] : []),
       '',
       'Site access instructions / notes:',
       clean(details.access_notes) || 'Not recorded',
@@ -158,7 +176,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
       if (siteResult.error) throw siteResult.error;
       const site = siteResult.data;
       const [detailResult, contactResult] = await Promise.all([
-        supabase.from('dgs_site_details').select('*').eq('site_id',id).maybeSingle(),
+        supabase.from('dgs_site_details').select('site_id,'+addressFields.map(([key])=>key).join(',')).eq('site_id',id).maybeSingle(),
         supabase.from('dgs_site_contacts').select('*').eq('site_id',id).order('sort_order')
       ]);
       if (detailResult.error) throw detailResult.error;
@@ -233,6 +251,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
         const fields=Object.fromEntries(addressFields.map(([k])=>[k,form.elements[k].value.trim()]));
         fields.what3words=fields.what3words.replace(/^\/\/\//,'');
         if(fields.what3words&&!/^[^./\s]+\.[^./\s]+\.[^./\s]+$/u.test(fields.what3words)){status.textContent='Enter what3words as three words separated by full stops.';return;}
+        if(fields.propeller_url&&!safePropellerUrl(fields.propeller_url)){status.textContent='Enter a valid HTTPS Propeller project URL, or leave the field blank.';return;}
         const payload=[...host.querySelectorAll('.sr-contact')].map(n=>({
           id:n.dataset.id||null,...Object.fromEntries(contactFields.map(([k])=>[k,n.querySelector(`[name="${k}"]`).value.trim()])),
           is_primary:n.querySelector('[name=primary_contact]').checked
