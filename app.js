@@ -52,6 +52,29 @@ import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdow
     }
     .nav-item { color:#eaf4ed !important; }
     .nav-item:hover { background:#1a573e !important; }
+    .sidebar .dashboard-nav {
+      min-height:54px; padding:14px 12px; margin:0 0 14px;
+      font-size:18px; font-weight:800; width:100%; line-height:1.25;
+      background:#1a573e; border:1px solid #3b6d54;
+      white-space:normal;
+    }
+    .sidebar .sidebar-modules-label { display:block; padding:4px 10px 6px; margin-top:4px; font-size:11px; }
+    .sidebar .sidebar-modules { display:flex; flex-direction:column; gap:0; }
+    /* Colour only individual user access controls. Fixed permissions remain white. */
+    select.user-access-select[data-access-tone="allow"] {
+      background:#e1f3e6 !important; border-color:#a6cdb0 !important; color:#194b2d !important;
+    }
+    select.user-access-select[data-access-tone="deny"] {
+      background:#fce8e7 !important; border-color:#e6b8b5 !important; color:#862c26 !important;
+    }
+    .user-access-fixed { background:#fff !important; }
+    @media (max-width:850px) {
+      .sidebar { display:block; overflow:visible; padding:10px 14px; }
+      .sidebar .dashboard-nav { margin-bottom:8px; min-height:50px; }
+      .sidebar .sidebar-modules-label { padding:4px 3px 5px; }
+      .sidebar .sidebar-modules { flex-direction:row; overflow-x:auto; gap:4px; padding-bottom:3px; }
+      .sidebar .sidebar-modules .nav-item { width:auto; flex:0 0 auto; white-space:nowrap; }
+    }
     .btn.secondary, .btn.return { background:#fff !important; color:#17452f !important; border-color:#b9c9bf !important; }
     .status.active-status { background:#e4f4e9 !important; color:#17643a !important; }
     .table-wrap, table { color:#17251d; }
@@ -197,7 +220,7 @@ function shell(content, title = "Dashboard") {
   clearInterval(weeklyTaskRefreshTimer); weeklyTaskRefreshTimer = null;
   weeklyInspectionMount?.destroy?.(); weeklyInspectionMount = null;
   app.innerHTML = `<header class="topbar"><div class="topbar-brand"><img class="brand-logo header-logo" src="assets/dgs-logo.webp" alt="DGS"><strong>DGS APP</strong></div><nav class="topbar-actions"><span class="signed-in">${esc(profile.full_name || profile.email)}</span><button id="logout" class="btn return">Log out</button></nav></header>
-  <div class="app-layout"><aside class="sidebar"><div class="sidebar-label">WORKSPACE</div>${APP_LIST.filter(([key]) => key === "dashboard" || permissions[key] || (key === "user_management" && isAdmin())).map(([key,label]) => `<button class="nav-item ${currentSection === key ? "selected" : ""}" data-nav="${key}">${esc(label)}</button>`).join("")}</aside><main class="page"><section class="page-heading"><p class="eyebrow">DYNAMIC GROUND SOLUTIONS</p><h1>${esc(title)}</h1><p class="muted">Welcome, ${esc(profile.full_name || profile.email)}</p>${currentSection === "dashboard" ? `<p class="muted" style="margin: -6px 0 0">Role: <strong>${esc(profile.role || "Not assigned")}</strong></p>` : ""}</section>${content}</main></div>`;
+  <div class="app-layout"><aside class="sidebar"><button class="nav-item dashboard-nav ${currentSection === "dashboard" ? "selected" : ""}" data-nav="dashboard" ${currentSection === "dashboard" ? 'aria-current="page"' : ""}>Dashboard</button><div class="sidebar-label sidebar-modules-label" id="sidebar-modules-label">Available Modules</div><nav class="sidebar-modules" aria-labelledby="sidebar-modules-label">${sortedDropdown(APP_LIST.filter(([key]) => key !== "dashboard" && (permissions[key] || (key === "user_management" && isAdmin()))), ([,label])=>label).map(([key,label]) => `<button class="nav-item ${currentSection === key ? "selected" : ""}" data-nav="${key}" ${currentSection === key ? 'aria-current="page"' : ""}>${esc(label)}</button>`).join("")}</nav></aside><main class="page"><section class="page-heading"><p class="eyebrow">DYNAMIC GROUND SOLUTIONS</p><h1>${esc(title)}</h1><p class="muted">Welcome, ${esc(profile.full_name || profile.email)}</p>${currentSection === "dashboard" ? `<p class="muted" style="margin: -6px 0 0">Role: <strong>${esc(profile.role || "Not assigned")}</strong></p>` : ""}</section>${content}</main></div>`;
   document.querySelector("#logout").onclick = async () => { if (weeklyInspectionMount?.isSubmitting?.()) return notify("Please wait for the inspection submission to finish."); if (weeklyInspectionMount?.hasUnsavedChanges?.() && !confirm("Log out without submitting your inspection? Unsaved responses will be lost.")) return; await supabase.auth.signOut(); session = profile = null; authView(); };
   document.querySelectorAll("[data-nav]").forEach(b => b.onclick = () => navigate(b.dataset.nav));
 }
@@ -322,10 +345,10 @@ const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${
   const { data: toolboxTasks, error: toolboxTaskError } = await supabase.from("dgs_toolbox_tbt_tasks").select("id,batch_id,status,created_at,dgs_toolbox_tbt_batches(site_name,due_date,toolbox_talk_id)").eq("user_id", profile.id).eq("status", "outstanding").order("created_at", { ascending: false });
   if (toolboxTaskError) console.warn("Toolbox task load:", toolboxTaskError.message);
   const outstandingToolboxTasks = toolboxTasks || [];
-  const tiles = APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
+  const tiles = sortedDropdown(APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]), ([,label])=>label).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
   shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div><div id="dashboard-notices">${dashboardNoticesHtml(visibleNotices,noticeError)}</div></section>
   ${outstandingHandbook.length ? `<section class="card action-required-card"><div class="section-heading"><h2>Action required</h2><span class="status blocked-status">Outstanding</span></div><p>You have ${outstandingHandbook.length} outstanding Company Handbook reading ${outstandingHandbook.length === 1 ? "task" : "tasks"}. Please read the latest revision and confirm your acknowledgement.</p><button class="btn danger" data-open-handbook>Open handbook and complete task</button></section>` : ""}
-  <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${visibleTasks.length || outstandingToolboxTasks.length ? `${visibleTasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); const puwerTask = /^PUWER sign-off:/i.test(t.title || ""); return `<div class="task-row ${handbookTask && outstandingHandbook.length || puwerTask ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions">${handbookTask ? "" : `<span class="status pending-status">${esc(t.status || "Open")}</span>`}${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : puwerTask ? '<button class="btn danger" data-open-puwer-signoff>Review and sign off</button>' : ""}</div></div>`; }).join("")}${outstandingToolboxTasks.map(t => `<div class="task-row action-required-row"><div><b>Toolbox Talk – ${esc(t.dgs_toolbox_tbt_batches?.site_name || "Site assignment")}</b><div class="meta">${esc(t.dgs_toolbox_tbt_batches?.toolbox_talk_id ? "Attendance required" : "Toolbox Talk attendance required")}${t.dgs_toolbox_tbt_batches?.due_date ? " · Due " + esc(t.dgs_toolbox_tbt_batches.due_date) : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn secondary" data-open-toolbox>Open</button></div></div>`).join("")}` : ""}<div id="weekly-site-inspection-tasks">${weeklyDashboardTaskHtml(weeklyDashboard)}</div><div id="dashboard-no-tasks" class="empty" ${visibleTasks.length||outstandingToolboxTasks.length||weeklyDashboard.rows.length||weeklyDashboard.error||weeklyDashboard.actions.length||weeklyDashboard.actionError?"hidden":""}>No tasks assigned.</div></section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
+  <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${visibleTasks.length || outstandingToolboxTasks.length ? `${visibleTasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); const puwerTask = /^PUWER sign-off:/i.test(t.title || ""); return `<div class="task-row ${handbookTask && outstandingHandbook.length || puwerTask ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions">${handbookTask ? "" : `<span class="status pending-status">${esc(t.status || "Open")}</span>`}${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : puwerTask ? '<button class="btn danger" data-open-puwer-signoff>Review and sign off</button>' : ""}</div></div>`; }).join("")}${outstandingToolboxTasks.map(t => `<div class="task-row action-required-row"><div><b>Toolbox Talk – ${esc(t.dgs_toolbox_tbt_batches?.site_name || "Site assignment")}</b><div class="meta">${esc(t.dgs_toolbox_tbt_batches?.toolbox_talk_id ? "Attendance required" : "Toolbox Talk attendance required")}${t.dgs_toolbox_tbt_batches?.due_date ? " · Due " + esc(t.dgs_toolbox_tbt_batches.due_date) : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn secondary" data-open-toolbox>Open</button></div></div>`).join("")}` : ""}<div id="weekly-site-inspection-tasks">${weeklyDashboardTaskHtml(weeklyDashboard)}</div><div id="dashboard-no-tasks" class="empty" ${visibleTasks.length||outstandingToolboxTasks.length||weeklyDashboard.rows.length||weeklyDashboard.error||weeklyDashboard.actions.length||weeklyDashboard.actionError?"hidden":""}>No tasks assigned.</div></section><section class="card"><div class="section-heading"><h2>Available Modules</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => navigate(b.dataset.open));
   const weeklyHost = document.querySelector("#weekly-site-inspection-tasks");
   const noticeHost=document.querySelector("#dashboard-notices");
@@ -616,11 +639,15 @@ async function editUser(user) {
     const role=roleSelect.value;
     modules.innerHTML=APP_LIST.map(([key,label])=>{
       const fixed=fixedModuleAccess(role,key);
-      if(fixed!==null)return `<div class="permission-item"><span>${esc(label)} — ${fixed?"Available":"Unavailable"} (fixed)</span></div>`;
+      if(fixed!==null)return `<div class="permission-item user-access-fixed"><span>${esc(label)} — ${fixed?"Available":"Unavailable"} (fixed)</span></div>`;
       const v=overrides[key]||"inherit";
-      return `<label class="field" style="margin:4px 0">${esc(label)}<select data-module="${key}"><option value="inherit" ${v==="inherit"?"selected":""}>Use role default (${defaultsFor(role,key)?"Allow":"Deny"})</option><option value="allow" ${v==="allow"?"selected":""}>Allow</option><option value="deny" ${v==="deny"?"selected":""}>Deny</option></select></label>`;
+      const tone=v==="inherit"?(defaultsFor(role,key)?"allow":"deny"):v;
+      return `<label class="field" style="margin:4px 0">${esc(label)}<select class="user-access-select" data-module="${key}" data-access-tone="${tone}"><option value="inherit" ${v==="inherit"?"selected":""}>Use role default (${defaultsFor(role,key)?"Allow":"Deny"})</option><option value="allow" ${v==="allow"?"selected":""}>Allow</option><option value="deny" ${v==="deny"?"selected":""}>Deny</option></select></label>`;
     }).join("");
-    modules.querySelectorAll("[data-module]").forEach(el=>el.onchange=()=>overrides[el.dataset.module]=el.value);
+    modules.querySelectorAll("[data-module]").forEach(el=>el.onchange=()=>{
+      overrides[el.dataset.module]=el.value;
+      el.dataset.accessTone=el.value==="inherit"?(defaultsFor(roleSelect.value,el.dataset.module)?"allow":"deny"):el.value;
+    });
   }
   roleSelect.onchange=renderModules;
   form.querySelector("[data-inherit]").onclick=()=>{for(const [key] of editableModules)overrides[key]="inherit";renderModules();};
