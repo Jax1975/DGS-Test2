@@ -4,7 +4,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js";
 import { mountPlantRegister } from "./modules/plant-checks/plant-register.js";
 import { mountSiteRegister } from "./modules/site-register.js";
-import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection } from "./modules/weekly-site-inspections.js";
+import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 
 // DGS V82 visual theme: consistent DGS green controls and deep-green app canvas.
@@ -220,23 +220,37 @@ async function navigate(section) {
 }
 const weeklyDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v||"") ? v.split("-").reverse().join("/") : "—";
 async function readWeeklyDashboardTasks(ensure = false) {
-  if (!profile || !canCompleteWeeklySiteInspection(profile.role)) return {rows:[],error:null};
-  try {
-    if (ensure) {
-      const {error} = await supabase.rpc("dgs_ensure_weekly_site_inspections_v83");
-      if (error) return {rows:[],error};
-    }
-    const {data,error} = await supabase.from("dgs_weekly_site_inspections")
-      .select("id,site_name,due_date").eq("status","outstanding").order("due_date",{ascending:true}).order("site_name");
-    return {rows:data||[],error};
-  } catch(error) { return {rows:[],error}; }
+  const result={rows:[],error:null,actions:[],actionError:null};
+  if (!profile || !canReceiveWeeklySiteAction(profile.role)) return result;
+  const uid=profile.id;
+  const readTasks=async()=>{
+    if(!canCompleteWeeklySiteInspection(profile.role))return;
+    try{
+      if(ensure){const {error}=await supabase.rpc("dgs_ensure_weekly_site_inspections_v83");if(error)throw error;}
+      const {data,error}=await supabase.from("dgs_weekly_site_inspections").select("id,site_name,due_date").eq("status","outstanding").order("due_date",{ascending:true}).order("site_name");
+      if(error)throw error;result.rows=data||[];
+    }catch(error){result.error=error;}
+  };
+  const readActions=async()=>{
+    try{
+      const size=200,rows=[];
+      for(let offset=0;;offset+=size){
+        const {data,error}=await supabase.from("dgs_weekly_site_actions").select("id,site_name,item,action_text,due_date").eq("assigned_to",uid).eq("status","outstanding").order("due_date",{ascending:true,nullsFirst:false}).order("site_name").order("id").range(offset,offset+size-1);
+        if(error)throw error;rows.push(...(data||[]));if(!data||data.length<size)break;
+      }
+      result.actions=rows;
+    }catch(error){result.actionError=error;}
+  };
+  await Promise.all([readTasks(),readActions()]);return result;
 }
-function weeklyDashboardTaskHtml(rows,error) {
-  if(error)return `<div class="task-row"><div class="error">Weekly site inspections could not load: ${esc(error.message||"Please try again.")}</div></div>`;
-  return rows.map(t=>`<div class="task-row action-required-row"><div><b>Supervisor Site Inspection – ${esc(t.site_name)}</b><div class="meta">Weekly safety check · Due Friday ${weeklyDate(t.due_date)}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn danger" data-weekly-inspection="${esc(t.id)}">Complete inspection</button></div></div>`).join("");
+function weeklyDashboardTaskHtml({rows,error,actions,actionError}) {
+  const weekly=error?`<div class="task-row"><div class="error">Weekly site inspections could not load: ${esc(error.message||"Please try again.")}</div></div>`:rows.map(t=>`<div class="task-row action-required-row"><div><b>Supervisor Site Inspection – ${esc(t.site_name)}</b><div class="meta">Weekly safety check · Due Friday ${weeklyDate(t.due_date)}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn danger" data-weekly-inspection="${esc(t.id)}">Complete inspection</button></div></div>`).join("");
+  const corrective=actionError?`<div class="task-row"><div class="error">Corrective actions could not load: ${esc(actionError.message||"Please try again.")}</div></div>`:actions.map(a=>`<div class="task-row action-required-row"><div><b>Site inspection corrective action – ${esc(a.site_name)} · Item ${esc(a.item)}</b><div class="meta" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.action_text)}${a.due_date?" · Due "+weeklyDate(a.due_date):""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn danger" data-weekly-action="${esc(a.id)}">Review / complete action</button></div></div>`).join("");
+  return weekly+corrective;
 }
 function bindWeeklyDashboardTasks(host) {
   host?.querySelectorAll("[data-weekly-inspection]").forEach(b=>b.onclick=()=>openWeeklySiteInspection(b.dataset.weeklyInspection));
+  host?.querySelectorAll("[data-weekly-action]").forEach(b=>b.onclick=()=>openWeeklySiteInspection(null,b.dataset.weeklyAction));
 }
 async function dashboard() {
   currentSection = "dashboard";
@@ -266,13 +280,13 @@ const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${
   const tiles = APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
   shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div>${visibleNotices.length ? visibleNotices.map(n => { const handbookNotice = /handbook/i.test(`${n.title} ${n.message}`); const puwerAlert = n.app_key === "plant_checks" && /DO NOT USE/i.test(n.title); const puwerSignoffNotice = n.app_key === "plant_checks" && /PUWER inspection sign-off required/i.test(n.title); return `<div class="task-row ${!n.read_at && (handbookNotice || puwerAlert || puwerSignoffNotice) ? "action-required-row" : ""}"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><div class="row-actions"><span class="status ${n.read_at ? "" : "pending-status"}">${n.read_at ? "Read" : "New"}</span>${puwerAlert && !n.read_at ? `<button class="btn primary" data-view-puwer="${esc(n.related_id || "")}">Open PUWER checks</button>` : ""}${(puwerAlert || puwerSignoffNotice) && !n.read_at ? `<button class="btn danger" data-read-notice="${esc(n.id)}">Mark as read</button>` : ""}</div></div>`; }).join("") : '<div class="empty">No notifications.</div>'}</section>
   ${outstandingHandbook.length ? `<section class="card action-required-card"><div class="section-heading"><h2>Action required</h2><span class="status blocked-status">Outstanding</span></div><p>You have ${outstandingHandbook.length} outstanding Company Handbook reading ${outstandingHandbook.length === 1 ? "task" : "tasks"}. Please read the latest revision and confirm your acknowledgement.</p><button class="btn danger" data-open-handbook>Open handbook and complete task</button></section>` : ""}
-  <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${visibleTasks.length || outstandingToolboxTasks.length ? `${visibleTasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); const puwerTask = /^PUWER sign-off:/i.test(t.title || ""); return `<div class="task-row ${handbookTask && outstandingHandbook.length || puwerTask ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions">${handbookTask ? "" : `<span class="status pending-status">${esc(t.status || "Open")}</span>`}${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : puwerTask ? '<button class="btn danger" data-open-puwer-signoff>Review and sign off</button>' : ""}</div></div>`; }).join("")}${outstandingToolboxTasks.map(t => `<div class="task-row action-required-row"><div><b>Toolbox Talk – ${esc(t.dgs_toolbox_tbt_batches?.site_name || "Site assignment")}</b><div class="meta">${esc(t.dgs_toolbox_tbt_batches?.toolbox_talk_id ? "Attendance required" : "Toolbox Talk attendance required")}${t.dgs_toolbox_tbt_batches?.due_date ? " · Due " + esc(t.dgs_toolbox_tbt_batches.due_date) : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn secondary" data-open-toolbox>Open</button></div></div>`).join("")}` : ""}<div id="weekly-site-inspection-tasks">${weeklyDashboardTaskHtml(weeklyDashboard.rows,weeklyDashboard.error)}</div><div id="dashboard-no-tasks" class="empty" ${visibleTasks.length||outstandingToolboxTasks.length||weeklyDashboard.rows.length||weeklyDashboard.error?"hidden":""}>No tasks assigned.</div></section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
+  <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${visibleTasks.length || outstandingToolboxTasks.length ? `${visibleTasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); const puwerTask = /^PUWER sign-off:/i.test(t.title || ""); return `<div class="task-row ${handbookTask && outstandingHandbook.length || puwerTask ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions">${handbookTask ? "" : `<span class="status pending-status">${esc(t.status || "Open")}</span>`}${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : puwerTask ? '<button class="btn danger" data-open-puwer-signoff>Review and sign off</button>' : ""}</div></div>`; }).join("")}${outstandingToolboxTasks.map(t => `<div class="task-row action-required-row"><div><b>Toolbox Talk – ${esc(t.dgs_toolbox_tbt_batches?.site_name || "Site assignment")}</b><div class="meta">${esc(t.dgs_toolbox_tbt_batches?.toolbox_talk_id ? "Attendance required" : "Toolbox Talk attendance required")}${t.dgs_toolbox_tbt_batches?.due_date ? " · Due " + esc(t.dgs_toolbox_tbt_batches.due_date) : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn secondary" data-open-toolbox>Open</button></div></div>`).join("")}` : ""}<div id="weekly-site-inspection-tasks">${weeklyDashboardTaskHtml(weeklyDashboard)}</div><div id="dashboard-no-tasks" class="empty" ${visibleTasks.length||outstandingToolboxTasks.length||weeklyDashboard.rows.length||weeklyDashboard.error||weeklyDashboard.actions.length||weeklyDashboard.actionError?"hidden":""}>No tasks assigned.</div></section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => navigate(b.dataset.open));
   const weeklyHost = document.querySelector("#weekly-site-inspection-tasks");
   bindWeeklyDashboardTasks(weeklyHost);
   // Shared tasks disappear for all users as soon as their dashboard refreshes.
   // Refresh just these rows every 30s while the dashboard stays open.
-  if (canCompleteWeeklySiteInspection(profile.role)) {
+  if (canReceiveWeeklySiteAction(profile.role)) {
     let refreshing=false;
     const userId=profile.id;
     weeklyTaskRefreshTimer=setInterval(async()=>{
@@ -281,10 +295,10 @@ const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${
       try {
         const next=await readWeeklyDashboardTasks(false);
         if(currentSection!=="dashboard"||profile?.id!==userId||!weeklyHost.isConnected)return;
-        weeklyHost.innerHTML=weeklyDashboardTaskHtml(next.rows,next.error);
+        weeklyHost.innerHTML=weeklyDashboardTaskHtml(next);
         bindWeeklyDashboardTasks(weeklyHost);
         const empty=document.querySelector("#dashboard-no-tasks");
-        if(empty)empty.hidden=Boolean(visibleTasks.length||outstandingToolboxTasks.length||next.rows.length||next.error);
+        if(empty)empty.hidden=Boolean(visibleTasks.length||outstandingToolboxTasks.length||next.rows.length||next.error||next.actions.length||next.actionError);
       }catch(e){console.warn("Weekly inspection refresh",e);}finally{refreshing=false;}
     },30000);
   }
@@ -956,12 +970,12 @@ function clearSignature(canvas){canvas.getContext("2d").clearRect(0,0,canvas.wid
 function canvasHasInk(canvas){const d=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;for(let i=3;i<d.length;i+=4)if(d[i]>0)return true;return false;}
 function signatureBlob(canvas){return new Promise(resolve=>canvas.toBlob(resolve,"image/png"));}
 
-function openWeeklySiteInspection(taskId = null) {
+function openWeeklySiteInspection(taskId = null, actionId = null) {
   if (!profile || profile.status !== "active" || (!canCompleteWeeklySiteInspection(profile.role) && !canReviewWeeklySiteInspection(profile.role))) return notify("You do not have access to Supervisor Site Inspections.");
   currentSection = "site_inspections";
   shell('<section class="card"><div id="weekly-site-inspection-host"></div></section>', "Supervisor Site Inspection");
   plantForm?.destroy?.(); plantForm=null;
-  weeklyInspectionMount = mountWeeklySiteInspection("#weekly-site-inspection-host", {supabase,profile,initialTaskId:taskId,onBack:dashboard});
+  weeklyInspectionMount = mountWeeklySiteInspection("#weekly-site-inspection-host", {supabase,profile,initialTaskId:taskId,initialActionId:actionId,onBack:dashboard});
 }
 
 function openSiteRegister() {
