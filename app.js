@@ -52,14 +52,24 @@ import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdow
     }
     .nav-item { color:#eaf4ed !important; }
     .nav-item:hover { background:#1a573e !important; }
+    .app-layout { grid-template-columns:280px minmax(0,1fr); }
+    .sidebar { min-width:0; }
     .sidebar .dashboard-nav {
       min-height:54px; padding:14px 12px; margin:0 0 14px;
       font-size:18px; font-weight:800; width:100%; line-height:1.25;
       background:#1a573e; border:1px solid #3b6d54;
       white-space:normal;
     }
-    .sidebar .sidebar-modules-label { display:block; padding:4px 10px 6px; margin-top:4px; font-size:11px; }
-    .sidebar .sidebar-modules { display:flex; flex-direction:column; gap:0; }
+    .sidebar .sidebar-modules-label {
+      display:block; padding:6px 12px 8px; margin-top:4px;
+      font-size:13px; font-weight:700; letter-spacing:.035em; line-height:1.45;
+      height:auto; white-space:normal; overflow:visible;
+    }
+    .sidebar .sidebar-modules { display:flex; flex-direction:column; gap:0; min-width:0; }
+    .sidebar .sidebar-modules .nav-item {
+      min-height:42px; height:auto; line-height:1.35; white-space:normal;
+      overflow:visible; text-overflow:clip; overflow-wrap:anywhere;
+    }
     /* Colour only individual user access controls. Fixed permissions remain white. */
     select.user-access-select[data-access-tone="allow"] {
       background:#e1f3e6 !important; border-color:#a6cdb0 !important; color:#194b2d !important;
@@ -69,6 +79,7 @@ import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdow
     }
     .user-access-fixed { background:#fff !important; }
     @media (max-width:850px) {
+      .app-layout { grid-template-columns:minmax(0,1fr); }
       .sidebar { display:block; overflow:visible; padding:10px 14px; }
       .sidebar .dashboard-nav { margin-bottom:8px; min-height:50px; }
       .sidebar .sidebar-modules-label { padding:4px 3px 5px; }
