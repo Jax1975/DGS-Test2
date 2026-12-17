@@ -224,9 +224,9 @@ async function readWeeklyDashboardTasks(ensure = false) {
   if (!profile || !canReceiveWeeklySiteAction(profile.role)) return result;
   const uid=profile.id;
   const readTasks=async()=>{
-    if(!canCompleteWeeklySiteInspection(profile.role))return;
     try{
       if(ensure){const {error}=await supabase.rpc("dgs_ensure_weekly_site_inspections_v83");if(error)throw error;}
+      if(!canCompleteWeeklySiteInspection(profile.role))return;
       const {data,error}=await supabase.from("dgs_weekly_site_inspections").select("id,site_name,due_date").eq("status","outstanding").order("due_date",{ascending:true}).order("site_name");
       if(error)throw error;result.rows=data||[];
     }catch(error){result.error=error;}
@@ -252,13 +252,58 @@ function bindWeeklyDashboardTasks(host) {
   host?.querySelectorAll("[data-weekly-inspection]").forEach(b=>b.onclick=()=>openWeeklySiteInspection(b.dataset.weeklyInspection));
   host?.querySelectorAll("[data-weekly-action]").forEach(b=>b.onclick=()=>openWeeklySiteInspection(null,b.dataset.weeklyAction));
 }
+const WEEKLY_REVIEW_NOTICE_KEY="site_inspections_weekly_review";
+async function readDashboardNotices(userId,healthSafety){
+  const base=()=>supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id,app_key")
+    .eq("user_id",userId).is("read_at",null).order("created_at",{ascending:false});
+  const other=base().neq("app_key",WEEKLY_REVIEW_NOTICE_KEY).limit(8);
+  // Weekly review notifications have their own allocation, so other unread notices cannot hide them.
+  const review=healthSafety?base().eq("app_key",WEEKLY_REVIEW_NOTICE_KEY).limit(100):Promise.resolve({data:[],error:null});
+  const [a,b]=await Promise.all([other,review]);
+  if(a.error)console.warn(a.error);if(b.error)console.warn(b.error);
+  return {rows:[...(a.data||[]),...(b.data||[])].sort((x,y)=>String(y.created_at).localeCompare(String(x.created_at))),error:a.error||b.error||null};
+}
+function filterDashboardNotices(rows,outstandingHandbookCount,handbookTaskCompleted){
+  return rows.filter(n=>!n.read_at).filter(n=>n.app_key===WEEKLY_REVIEW_NOTICE_KEY||
+    !(/handbook/i.test(`${n.title} ${n.message}`)&&(outstandingHandbookCount===0||handbookTaskCompleted)));
+}
+function dashboardNoticesHtml(rows,error=null){
+  return (error?`<div class="error">Some notifications could not load: ${esc(error.message||"Please try again.")}</div>`:"")+(rows.length?rows.map(n=>{
+    const handbookNotice=/handbook/i.test(`${n.title} ${n.message}`),puwerAlert=n.app_key==="plant_checks"&&/DO NOT USE/i.test(n.title),puwerSignoffNotice=n.app_key==="plant_checks"&&/PUWER inspection sign-off required/i.test(n.title),weeklyReview=n.app_key===WEEKLY_REVIEW_NOTICE_KEY;
+    return `<div class="task-row ${!n.read_at&&(handbookNotice||puwerAlert||puwerSignoffNotice)?"action-required-row":""}"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><div class="row-actions"><span class="status ${n.read_at?"":"pending-status"}">${n.read_at?"Read":"New"}</span>${puwerAlert&&!n.read_at?`<button class="btn primary" data-view-puwer="${esc(n.related_id||"")}">Open PUWER checks</button>`:""}${weeklyReview&&!n.read_at?`<button class="btn primary" data-view-weekly-review="${esc(n.related_id||"")}">View inspections</button>`:""}${(puwerAlert||puwerSignoffNotice||weeklyReview)&&!n.read_at?`<button class="btn danger" data-read-notice="${esc(n.id)}" ${weeklyReview?`data-notice-version="${esc(n.created_at)}"`:""}>Mark as read</button>`:""}</div></div>`;
+  }).join(""):error?"":'<div class="empty">No notifications.</div>');
+}
+function bindDashboardNotices(host){
+  host?.querySelectorAll("[data-read-notice]").forEach(b=>b.onclick=async()=>{
+    if(b.disabled||!profile)return;
+    const uid=profile.id;b.disabled=true;
+    try{
+      let query=supabase.from("dgs_notifications").update({read_at:new Date().toISOString()}).eq("id",b.dataset.readNotice).eq("user_id",uid);
+      // If a newly opened site caused this week to be reissued, a stale button must not dismiss the new notice.
+      if(b.dataset.noticeVersion)query=query.eq("created_at",b.dataset.noticeVersion);
+      const {error}=await query;
+      if(error)throw error;
+      if(currentSection==="dashboard"&&profile?.id===uid&&host.isConnected)await dashboard();
+    }catch(e){b.disabled=false;notify("Could not mark notification as read: "+e.message);}
+  });
+  host?.querySelectorAll("[data-view-puwer]").forEach(b=>b.onclick=()=>navigate("plant_checks"));
+  host?.querySelectorAll("[data-view-weekly-review]").forEach(b=>b.onclick=async()=>{
+    if(b.disabled||!profile||profile.role!=="Health & Safety")return;
+    const uid=profile.id;b.disabled=true;
+    try{
+      const {data,error}=await supabase.rpc("dgs_weekly_site_review_week_v83",{p_review_id:b.dataset.viewWeeklyReview});
+      if(error)throw error;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(data||""))throw new Error("The inspection week could not be found.");
+      if(currentSection==="dashboard"&&profile?.id===uid&&host.isConnected)openWeeklySiteInspection(null,null,data);
+    }catch(e){b.disabled=false;notify("Could not open weekly inspections: "+e.message);}
+  });
+}
 async function dashboard() {
   currentSection = "dashboard";
   const weeklyDashboard = await readWeeklyDashboardTasks(true);
   const { data: tasks, error } = await supabase.from("dgs_tasks").select("id,title,description,due_date,status").eq("assigned_to", profile.id).eq("status", "outstanding").order("created_at", { ascending: false });
   if (error && error.code !== "42P01") console.warn(error);
-  const { data: notices, error: noticeError } = await supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id,app_key").eq("user_id", profile.id).is("read_at", null).order("created_at", { ascending: false }).limit(8);
-  if (noticeError) console.warn(noticeError);
+  const {rows:notices,error:noticeError}=await readDashboardNotices(profile.id,profile.role==="Health & Safety");
   const { data: handbookAssignments, error: handbookError } = await supabase.from("dgs_handbook_assignments")
     .select("id,revision_id,due_date,status,task_id").eq("user_id", profile.id).order("assigned_at", { ascending: false });
   if (handbookError) console.warn(handbookError);
@@ -272,18 +317,19 @@ async function dashboard() {
   }
  const outstandingHandbook = (handbookAssignments || []).filter(a => a.status !== "Completed" && !acknowledged.has(a.id));
 const handbookTaskCompleted = (tasks || []).some(t => /handbook/i.test(`${t.title} ${t.description || ""}`) && String(t.status || "").toLowerCase() === "completed");
-const visibleNotices = (notices || []).filter(n => !n.read_at).filter(n => !(/handbook/i.test(`${n.title} ${n.message}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
+const visibleNotices = filterDashboardNotices(notices,outstandingHandbook.length,handbookTaskCompleted);
 const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${t.description || ""}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
   const { data: toolboxTasks, error: toolboxTaskError } = await supabase.from("dgs_toolbox_tbt_tasks").select("id,batch_id,status,created_at,dgs_toolbox_tbt_batches(site_name,due_date,toolbox_talk_id)").eq("user_id", profile.id).eq("status", "outstanding").order("created_at", { ascending: false });
   if (toolboxTaskError) console.warn("Toolbox task load:", toolboxTaskError.message);
   const outstandingToolboxTasks = toolboxTasks || [];
   const tiles = APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
-  shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div>${visibleNotices.length ? visibleNotices.map(n => { const handbookNotice = /handbook/i.test(`${n.title} ${n.message}`); const puwerAlert = n.app_key === "plant_checks" && /DO NOT USE/i.test(n.title); const puwerSignoffNotice = n.app_key === "plant_checks" && /PUWER inspection sign-off required/i.test(n.title); return `<div class="task-row ${!n.read_at && (handbookNotice || puwerAlert || puwerSignoffNotice) ? "action-required-row" : ""}"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><div class="row-actions"><span class="status ${n.read_at ? "" : "pending-status"}">${n.read_at ? "Read" : "New"}</span>${puwerAlert && !n.read_at ? `<button class="btn primary" data-view-puwer="${esc(n.related_id || "")}">Open PUWER checks</button>` : ""}${(puwerAlert || puwerSignoffNotice) && !n.read_at ? `<button class="btn danger" data-read-notice="${esc(n.id)}">Mark as read</button>` : ""}</div></div>`; }).join("") : '<div class="empty">No notifications.</div>'}</section>
+  shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div><div id="dashboard-notices">${dashboardNoticesHtml(visibleNotices,noticeError)}</div></section>
   ${outstandingHandbook.length ? `<section class="card action-required-card"><div class="section-heading"><h2>Action required</h2><span class="status blocked-status">Outstanding</span></div><p>You have ${outstandingHandbook.length} outstanding Company Handbook reading ${outstandingHandbook.length === 1 ? "task" : "tasks"}. Please read the latest revision and confirm your acknowledgement.</p><button class="btn danger" data-open-handbook>Open handbook and complete task</button></section>` : ""}
   <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${visibleTasks.length || outstandingToolboxTasks.length ? `${visibleTasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); const puwerTask = /^PUWER sign-off:/i.test(t.title || ""); return `<div class="task-row ${handbookTask && outstandingHandbook.length || puwerTask ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions">${handbookTask ? "" : `<span class="status pending-status">${esc(t.status || "Open")}</span>`}${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : puwerTask ? '<button class="btn danger" data-open-puwer-signoff>Review and sign off</button>' : ""}</div></div>`; }).join("")}${outstandingToolboxTasks.map(t => `<div class="task-row action-required-row"><div><b>Toolbox Talk – ${esc(t.dgs_toolbox_tbt_batches?.site_name || "Site assignment")}</b><div class="meta">${esc(t.dgs_toolbox_tbt_batches?.toolbox_talk_id ? "Attendance required" : "Toolbox Talk attendance required")}${t.dgs_toolbox_tbt_batches?.due_date ? " · Due " + esc(t.dgs_toolbox_tbt_batches.due_date) : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn secondary" data-open-toolbox>Open</button></div></div>`).join("")}` : ""}<div id="weekly-site-inspection-tasks">${weeklyDashboardTaskHtml(weeklyDashboard)}</div><div id="dashboard-no-tasks" class="empty" ${visibleTasks.length||outstandingToolboxTasks.length||weeklyDashboard.rows.length||weeklyDashboard.error||weeklyDashboard.actions.length||weeklyDashboard.actionError?"hidden":""}>No tasks assigned.</div></section><section class="card"><div class="section-heading"><h2>Available apps</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => navigate(b.dataset.open));
   const weeklyHost = document.querySelector("#weekly-site-inspection-tasks");
-  bindWeeklyDashboardTasks(weeklyHost);
+  const noticeHost=document.querySelector("#dashboard-notices");
+  bindWeeklyDashboardTasks(weeklyHost);bindDashboardNotices(noticeHost);
   // Shared tasks disappear for all users as soon as their dashboard refreshes.
   // Refresh just these rows every 30s while the dashboard stays open.
   if (canReceiveWeeklySiteAction(profile.role)) {
@@ -299,19 +345,20 @@ const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${
         bindWeeklyDashboardTasks(weeklyHost);
         const empty=document.querySelector("#dashboard-no-tasks");
         if(empty)empty.hidden=Boolean(visibleTasks.length||outstandingToolboxTasks.length||next.rows.length||next.error||next.actions.length||next.actionError);
+        if(profile.role==="Health & Safety"&&noticeHost?.isConnected&&!noticeHost.querySelector("button:disabled")){
+          const latest=await readDashboardNotices(userId,true);
+          if(currentSection==="dashboard"&&profile?.id===userId&&noticeHost.isConnected&&!noticeHost.querySelector("button:disabled")&&!latest.error){
+            const html=dashboardNoticesHtml(filterDashboardNotices(latest.rows,outstandingHandbook.length,handbookTaskCompleted));
+            if(noticeHost.innerHTML!==html){noticeHost.innerHTML=html;bindDashboardNotices(noticeHost);}
+          }
+        }
       }catch(e){console.warn("Weekly inspection refresh",e);}finally{refreshing=false;}
     },30000);
   }
   document.querySelectorAll("[data-open-handbook]").forEach(b => b.onclick = () => navigate("handbook"));
   document.querySelectorAll("[data-open-toolbox]").forEach(b => b.onclick = () => navigate("toolbox_talks"));
   document.querySelectorAll("[data-open-puwer-signoff]").forEach(b => b.onclick = () => navigate("plant_checks"));
-  document.querySelectorAll("[data-read-notice]").forEach(b => b.onclick = async () => {
-    b.disabled = true;
-    const { error } = await supabase.from("dgs_notifications").update({ read_at: new Date().toISOString() }).eq("id", b.dataset.readNotice).eq("user_id", profile.id);
-    if (error) { b.disabled = false; return notify(`Could not mark notification as read: ${error.message}`); }
-    dashboard();
-  });
-  document.querySelectorAll("[data-view-puwer]").forEach(b => b.onclick = () => navigate("plant_checks"));
+
 }
 
 async function userManagement() {
@@ -970,12 +1017,12 @@ function clearSignature(canvas){canvas.getContext("2d").clearRect(0,0,canvas.wid
 function canvasHasInk(canvas){const d=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;for(let i=3;i<d.length;i+=4)if(d[i]>0)return true;return false;}
 function signatureBlob(canvas){return new Promise(resolve=>canvas.toBlob(resolve,"image/png"));}
 
-function openWeeklySiteInspection(taskId = null, actionId = null) {
+function openWeeklySiteInspection(taskId = null, actionId = null, reviewDue = null) {
   if (!profile || profile.status !== "active" || (!canCompleteWeeklySiteInspection(profile.role) && !canReviewWeeklySiteInspection(profile.role))) return notify("You do not have access to Supervisor Site Inspections.");
   currentSection = "site_inspections";
   shell('<section class="card"><div id="weekly-site-inspection-host"></div></section>', "Supervisor Site Inspection");
   plantForm?.destroy?.(); plantForm=null;
-  weeklyInspectionMount = mountWeeklySiteInspection("#weekly-site-inspection-host", {supabase,profile,initialTaskId:taskId,initialActionId:actionId,onBack:dashboard});
+  weeklyInspectionMount = mountWeeklySiteInspection("#weekly-site-inspection-host", {supabase,profile,initialTaskId:taskId,initialActionId:actionId,initialReviewDue:reviewDue,onBack:dashboard});
 }
 
 function openSiteRegister() {
