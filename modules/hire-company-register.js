@@ -1,6 +1,8 @@
 import { sortedDropdown } from "./dropdown-sort.js";
 import {formatUkPostcode,companyLocations,nearestCompanyLocation,lookupPostcodes} from "./company-distance.js?v=83.28";
 
+import {downloadCompanyTemplate,parseCompanyCsv} from "./company-bulk-import.js?v=83.29";
+
 const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const companyTypes = [["hire","Hire company"],["supply","Supply chain company"],["both","Hire and supply chain company"]];
 const companyType = company => company.company_type || "hire";
@@ -84,7 +86,7 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
     <section class="hc-wrap">
       <header class="hc-toolbar"><div><h2 style="margin:0">Hire/Supply Chain Company Register</h2><p class="hc-note" style="margin:5px 0 0">Company details and contacts for plant hire and supply chain companies.</p></div><button class="hc-btn" type="button" data-back>← DGS App Dashboard</button></header>
       <section class="hc-card">
-        <div class="hc-toolbar"><div class="hc-tabs"><button class="hc-btn primary" type="button" data-tab="active">Active companies</button><button class="hc-btn danger" type="button" data-tab="archived">Archived companies</button></div>${canEdit?'<button type="button" class="hc-btn primary" data-add>+ Add company</button>':""}</div>
+        <div class="hc-toolbar"><div class="hc-tabs"><button class="hc-btn primary" type="button" data-tab="active">Active companies</button><button class="hc-btn danger" type="button" data-tab="archived">Archived companies</button></div>${canEdit?'<div class="hc-actions"><button type="button" class="hc-btn" data-csv-template>Download CSV template</button><button type="button" class="hc-btn primary" data-csv-import>Import CSV</button><button type="button" class="hc-btn primary" data-add>+ Add company</button></div>':""}</div>
         <div class="hc-searches"><label class="hc-search">Search companies<input type="search" data-search placeholder="Company name, address, postcode or what3words"></label><label class="hc-search">Keyword search<input type="search" data-keyword-search placeholder="e.g. dumper, excavator, pump"></label><label class="hc-search">Company type<select data-type-filter><option value="">All companies</option><option value="hire">Hire companies</option><option value="supply">Supply chain companies</option></select></label></div>
         <form class="hc-distance-panel" data-distance-form><h3>Search by distance</h3>
           <div class="hc-distance-controls"><label class="hc-search">Current DGS site<select data-distance-site><option value="">Select a live site (optional)</option></select></label><label class="hc-search">Site or search postcode<input data-distance-postcode maxlength="20" autocomplete="postal-code" placeholder="Enter UK postcode"></label><div class="hc-distance-actions"><button class="hc-btn primary" type="submit" data-distance-sort>Sort nearest first</button><button class="hc-btn" type="button" data-distance-clear>Clear distance</button></div></div>
@@ -156,6 +158,8 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
   root.querySelector("[data-type-filter]").onchange=render;
   root.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;message("");render();});
   root.querySelector("[data-add]")?.addEventListener("click",()=>openCompany(null,true));
+  root.querySelector("[data-csv-template]")?.addEventListener("click",downloadCompanyTemplate);
+  root.querySelector("[data-csv-import]")?.addEventListener("click",openImport);
   async function load(){
     const {data,error}=await supabase.from("dgs_hire_companies").select("*").order("company_name");
     if(error)throw error; companies=sortedDropdown(data||[],c=>c.company_name);companiesLoaded=true;updateDistanceControls();
@@ -187,6 +191,67 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
   }
   const heading=(title)=>`<div class="hc-toolbar"><h2 id="hc-title">${esc(title)}</h2><button type="button" class="hc-btn" data-close>Close</button></div>`;
   function bindClose(){dialog.querySelectorAll("[data-close]").forEach(b=>b.onclick=closeDialog);}
+
+  function openImport(){
+    if(!canEdit||busy||destroyed)return;
+    request++;
+    dialog.innerHTML=heading("Import companies and depots")+`
+      <p class="hc-note">Download the template, complete it in Excel and save as CSV UTF-8 (comma delimited). Use <strong>company</strong> for a new company and <strong>depot</strong> for an additional branch. Depot rows must use the exact company name. For company rows, enter hire, supply or both in company_type. Leave company_type, website and keywords blank for depot rows.</p>
+      <p class="hc-note">Up to 500 rows per import. Existing company names and duplicate depot names are skipped, not updated. One optional departmental contact per row. Format telephone columns as Text in Excel to preserve leading zeros.</p>
+      <button type="button" class="hc-btn" data-template>Download CSV template</button>
+      <label class="hc-search">Choose CSV file<input type="file" accept=".csv,text/csv" data-file></label>
+      <div class="hc-actions" style="margin:12px 0"><button type="button" class="hc-btn primary" data-preview>Preview import</button><button type="button" class="hc-btn primary" data-apply disabled>Import previewed rows</button></div>
+      <p class="hc-status" data-import-status role="status" aria-live="polite"></p>
+      <div class="hc-table-wrap" data-import-results></div>
+      <div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Close</button></div>`;
+    if(!dialog.open)dialog.showModal();bindClose();
+    const file=dialog.querySelector("[data-file]"),preview=dialog.querySelector("[data-preview]"),apply=dialog.querySelector("[data-apply]"),
+      st=dialog.querySelector("[data-import-status]"),results=dialog.querySelector("[data-import-results]");
+    let rows=null;
+    dialog.querySelector("[data-template]").onclick=downloadCompanyTemplate;
+    const reset=()=>{rows=null;apply.disabled=true;results.innerHTML="";message("",false,st);};
+    file.onchange=reset;
+    const setBusy=value=>{busy=value;file.disabled=value;preview.disabled=value;apply.disabled=value||!rows;dialog.querySelectorAll("[data-close]").forEach(b=>b.disabled=value);};
+    const showResult=(data,applied)=>{
+      const labels={add_company:applied?"Company added":"Add company",add_depot:applied?"Depot added":"Add depot",skip_company:"Skip — company already exists",skip_depot:"Skip — depot already exists"};
+      const summary=`<p><strong>${esc(data.companies)} companies · ${esc(data.depots)} depots · ${esc(data.skipped)} skipped</strong></p>`;
+      results.innerHTML=summary+`<table class="hc-table"><thead><tr><th>CSV row</th><th>Company</th><th>Location</th><th>${applied?"Result":"Proposed action"}</th></tr></thead><tbody>${(data.rows||[]).map(r=>`<tr><td>${esc(r.row)}</td><td>${esc(r.company)}</td><td>${esc(r.location)}</td><td>${esc(labels[r.action]||r.action)}</td></tr>`).join("")}</tbody></table>`;
+    };
+    preview.onclick=async()=>{
+      if(busy)return;reset();
+      const selected=file.files?.[0];
+      if(!selected||!/\.csv$/i.test(selected.name))return message("Choose a .csv file. In Excel, save as CSV UTF-8 (comma delimited).",true,st);
+      if(selected.size>2_000_000)return message("File must be under 2 MB.",true,st);
+      setBusy(true);message("Validating CSV and checking existing companies…",false,st);
+      try{
+        const parsed=parseCompanyCsv(await selected.text());
+        if(new Blob([JSON.stringify(parsed)]).size>2_000_000)throw Error("Import data exceeds 2 MB. Split it into smaller files.");
+        const {data,error}=await supabase.rpc("dgs_import_hire_directory_v83",{p_rows:parsed,p_apply:false});
+        if(error)throw error;
+        if(destroyed)return;
+        if(!data||!Array.isArray(data.rows)||data.applied!==false)throw Error("Unexpected preview response.");
+        showResult(data,false);
+        if(data.companies+data.depots>0){rows=parsed;message("Preview ready. Review the proposed actions before importing.",false,st);}
+        else message("Nothing new to import. All rows match existing records.",false,st);
+      }catch(e){if(!destroyed)message(e.message||"Could not preview import.",true,st);}
+      finally{if(!destroyed)setBusy(false);}
+    };
+    apply.onclick=async()=>{
+      if(busy||!rows||!confirm("Import the previewed new companies and depots? Existing records will not be overwritten."))return;
+      const toImport=rows;rows=null;
+      setBusy(true);message("Importing companies and depots…",false,st);
+      try{
+        const {data,error}=await supabase.rpc("dgs_import_hire_directory_v83",{p_rows:toImport,p_apply:true});
+        if(error)throw error;
+        if(destroyed)return;
+        if(!data||!Array.isArray(data.rows)||data.applied!==true)throw Error("Unexpected import response. Preview the file again to confirm what was saved.");
+        showResult(data,true);message("Import complete.",false,st);
+        try{await load();if(!destroyed){render();message("Bulk import complete. View Active companies for new entries.");}}
+        catch(e){if(!destroyed)message("Import complete. Could not refresh the register; reopen the module to see the new records.",true,st);}
+      }catch(e){if(!destroyed)message((e.message||"Could not confirm import.")+" Preview again before retrying.",true,st);}
+      finally{if(!destroyed)setBusy(false);}
+    };
+  }
   async function openCompany(c,editing){
     if(busy||destroyed||editing&&!canEdit)return;
     const token=++request;
