@@ -27,23 +27,29 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
   root.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{activeTab=b.dataset.tab;root.querySelectorAll("[data-tab]").forEach(t=>t.setAttribute("aria-selected",String(t===b)));renderPanel();});
   async function loadSites(){let query=supabase.from("dgs_sites").select("id,site_name,active");if(!isManager)query=query.eq("active",true);const {data,error}=await query.order("site_name");if(error)throw error;sites=sortedDropdown(data,s=>s.site_name);}
   async function loadAssets(){const {data,error}=await supabase.from("plants").select("id,asset_type,site_id,plant_type,make_model,serial_number,fleet_number,hirer,hire_company_id,active,created_at");if(error)throw error;assets=(data||[]).filter(a=>canViewArchived||a.active!==false);}
-  async function loadCompanies(){const {data,error}=await supabase.from("dgs_hire_companies").select("id,company_name,active").order("company_name");if(error)throw error;companies=sortedDropdown(data,c=>c.company_name);}
+  async function loadCompanies(){const {data,error}=await supabase.from("dgs_hire_companies").select("id,company_name,active,company_type").order("company_name");if(error)throw error;companies=sortedDropdown(data,c=>c.company_name);}
+  const isHireCompany = c => c.company_type==="hire"||c.company_type==="both";
+  const canSelectHirer = c => c.active===true&&isHireCompany(c);
+  function hireCompanyLabel(c){
+    const restrictions=[!c.active?"archived":"",!isHireCompany(c)?"supplier only":""].filter(Boolean);
+    return c.company_name+(restrictions.length?" ("+restrictions.join(", ")+" — existing asset)":"");
+  }
   function hireCompanyField(asset=null){
     const id=asset?.hire_company_id||"";
     const initial=companies.find(c=>String(c.id)===String(id));
     const uid="pr-hirer-"+(++hireFieldSequence);
     const required=!(asset&&!id);
-    const label=initial?(initial.company_name+(initial.active?"":" (archived — existing asset)")):"";
+    const label=initial?hireCompanyLabel(initial):"";
     const placeholder=required?"Type or select a hire company…":"No hirer recorded (optional)";
-    return `<div class="pr-hire-field" data-hire-field><label for="${uid}">Hirer</label><div class="pr-hire-control"><input id="${uid}" type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="${uid}-list" aria-describedby="${uid}-note" data-hire-search autocomplete="off" ${required?"required":""} value="${esc(label)}" placeholder="${esc(placeholder)}"><input type="hidden" name="hire_company_id" value="${esc(id)}"><div id="${uid}-list" class="pr-hire-menu" role="listbox" aria-label="Hire companies" hidden></div></div><span id="${uid}-note" class="pr-note">${companies.some(c=>c.active)?"Start typing a company name or choose from the list.":"No active hire companies. Add or restore a company in the Hire Company Register first."}</span></div>`;
+    return `<div class="pr-hire-field" data-hire-field><label for="${uid}">Hirer</label><div class="pr-hire-control"><input id="${uid}" type="text" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="${uid}-list" aria-describedby="${uid}-note" data-hire-search autocomplete="off" ${required?"required":""} value="${esc(label)}" placeholder="${esc(placeholder)}"><input type="hidden" name="hire_company_id" value="${esc(id)}"><div id="${uid}-list" class="pr-hire-menu" role="listbox" aria-label="Hire companies" hidden></div></div><span id="${uid}-note" class="pr-note">${companies.some(canSelectHirer)?"Start typing a company name or choose from the list.":"No active hire companies. Add or restore a hire company in the Hire/Supply Chain Company register first."}</span></div>`;
   }
   function bindHireCompanyField(form){
     const field=form.querySelector("[data-hire-field]");
     if(!field)return;
     const input=field.querySelector("[data-hire-search]"), hidden=field.querySelector('[name="hire_company_id"]'), menu=field.querySelector('[role="listbox"]');
-    const choices=companies.filter(c=>c.active||String(c.id)===hidden.defaultValue);
+    const choices=companies.filter(c=>canSelectHirer(c)||String(c.id)===hidden.defaultValue);
     let matches=[], highlighted=-1;
-    const label=c=>c.company_name+(c.active?"":" (archived — existing asset)");
+    const label=hireCompanyLabel;
     const normal=v=>String(v??"").trim().toLowerCase();
     const exact=()=>choices.find(c=>normal(c.company_name)===normal(input.value)||normal(label(c))===normal(input.value));
     function sync(){
