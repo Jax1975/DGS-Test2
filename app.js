@@ -2,8 +2,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js";
-import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=83.25";
-import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.26";
+import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=83.27";
+import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.27";
 import { mountSiteRegister } from "./modules/site-register.js";
 import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
@@ -102,7 +102,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 const ROLES = sortedDropdown(["Super Admin","Admin","Commercial","Estimating","Plant","Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"]);
 const APP_LIST = [
-  ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Register"],["site_register","Site Register"],["hire_company_register","Hire Company Register"],
+  ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Register"],["site_register","Site Register"],["hire_company_register","Hire/Supply Chain Company"],
   ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Supervisor Site Inspection"],
   ["health_safety","Health & Safety"],["risk_assessments","Risk Assessments"],["permit_to_dig","Permit to Dig"],
   ["commercial","Commercial"],["estimating","Estimating"],["design","Design"],
@@ -1075,9 +1075,9 @@ function openSiteRegister() {
 }
 
 function openHireCompanyRegister() {
-  if (!canViewSites() || !fixedModuleAccess(profile.role, "hire_company_register")) return notify("You do not have permission to access the Hire Company Register.");
+  if (!canViewSites() || !fixedModuleAccess(profile.role, "hire_company_register")) return notify("You do not have permission to access the Hire/Supply Chain Company.");
   currentSection = "hire_company_register";
-  shell('<section class="card"><div id="hire-company-register-host"></div></section>', "Hire Company Register");
+  shell('<section class="card"><div id="hire-company-register-host"></div></section>', "Hire/Supply Chain Company");
   plantForm?.destroy?.();
   plantForm = mountHireCompanyRegister("#hire-company-register-host", {supabase,profile,onBack:dashboard});
 }
