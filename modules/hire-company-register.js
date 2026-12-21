@@ -355,9 +355,9 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
     const depots=Array.isArray(c.depots)?c.depots:[];
     dialog.innerHTML=heading(c.company_name)+`<p class="hc-note">${c.active?"Active company":"Archived company"}</p>
       <div class="hc-details">${detail("Company type",esc(companyTypeLabel(c)),true)}${detail("Address",lines([c.address_line_1,c.address_line_2,c.address_line_3,c.town,c.county,c.postcode]),true)}${detail("what3words",what3wordsLink(c.what3words),true)}${detail("Main telephone",phoneLink(c.telephone))}${detail("General email",emailLink(c.email))}${detail("Website",websiteLink(c.website),true)}${detail("Equipment / services keywords",esc(c.keywords),true)}${detail("Notes",esc(c.notes),true)}</div>
-      <h3>Additional depots / branches (${depots.length.toLocaleString("en-GB")})</h3>
-      ${depots.length?`<label class="hc-search">Find depot / branch<input type="search" data-view-depot-search placeholder="Depot name, town or postcode"></label>${depotPager}<div data-view-depots></div>`:'<p class="hc-note">No additional depots recorded.</p>'}
       <h3>Departmental contacts</h3>${contactCards(contacts)}
+      <h3 style="margin-top:18px">Additional depots / branches (${depots.length.toLocaleString("en-GB")})</h3>
+      ${depots.length?`<label class="hc-search">Find depot / branch<input type="search" data-view-depot-search placeholder="Depot name, town or postcode"></label>${depotPager}<div data-view-depots></div>`:'<p class="hc-note">No additional depots recorded.</p>'}
       <div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Close</button>${canEdit?'<button type="button" class="hc-btn primary" data-edit-company>Edit company details</button>':""}</div>`;
     bindClose();dialog.querySelector("[data-edit-company]")?.addEventListener("click",()=>drawEdit(c,contacts));
     if(depots.length){
@@ -378,7 +378,7 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
     }
   }
   function drawEdit(c,contacts){
-    dialog.innerHTML=heading(c?"Edit company":"Add company")+`<form data-company-form><div class="hc-grid" style="margin:16px 0">${fieldsHtml(companyFields,c?{...c,company_type:companyType(c)}:{})}</div><h3>Additional depots / branches</h3>${depotPager}<div data-depots></div><button type="button" class="hc-btn primary" data-add-depot>+ Add depot / branch</button><h3 style="margin-top:18px">Departmental contacts</h3><div data-contacts></div><button type="button" class="hc-btn primary" data-add-contact>+ Add departmental contact</button><p class="hc-status" data-save-status role="status" aria-live="polite"></p><div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Cancel</button><button class="hc-btn primary" type="submit">Save company details</button></div></form>`;
+    dialog.innerHTML=heading(c?"Edit company":"Add company")+`<form data-company-form><div class="hc-grid" style="margin:16px 0">${fieldsHtml(companyFields,c?{...c,company_type:companyType(c)}:{})}</div><h3>Departmental contacts</h3><div data-contacts></div><button type="button" class="hc-btn primary" data-add-contact>+ Add departmental contact</button><h3 style="margin-top:18px">Additional depots / branches</h3>${depotPager}<div data-depots></div><button type="button" class="hc-btn primary" data-add-depot>+ Add depot / branch</button><p class="hc-status" data-save-status role="status" aria-live="polite"></p><div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Cancel</button><button class="hc-btn primary" type="submit">Save company details</button></div></form>`;
     bindClose();
     const form=dialog.querySelector("form"),host=form.querySelector("[data-contacts]"),depotHost=form.querySelector("[data-depots]");
     bindLocationLinks(form);
