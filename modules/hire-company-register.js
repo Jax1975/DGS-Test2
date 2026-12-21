@@ -1,7 +1,7 @@
 import { sortedDropdown } from "./dropdown-sort.js";
 import {formatUkPostcode,companyLocations,nearestCompanyLocation,lookupPostcodes} from "./company-distance.js?v=83.28";
 
-import {downloadCompanyTemplate,parseCompanyCsv} from "./company-bulk-import.js?v=83.29";
+import {downloadCompanyTemplate,parseCompanyCsv,MAX_IMPORT_ROWS,MAX_DEPOTS_PER_COMPANY,MAX_IMPORT_BYTES,MAX_DEPOT_BYTES} from "./company-bulk-import.js?v=83.32";
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const companyTypes = [["hire","Hire company"],["supply","Supply chain company"],["both","Hire and supply chain company"]];
@@ -70,6 +70,38 @@ function bindLocationLinks(form,prefix=""){
   }
 }
 const lines = arr => arr.filter(Boolean).map(esc).join("<br>");
+// Keep only a manageable set of editable depot cards in the DOM. Drafts for
+// every page remain in memory and are saved together, not just the visible page.
+const DEPOT_PAGE_SIZE=25;
+const depotPageCount = count=>Math.max(1,Math.ceil(count/DEPOT_PAGE_SIZE));
+const depotPageSelect = count=>Array.from({length:depotPageCount(count)},(_,i)=>`<option value="${i}">${i+1} of ${depotPageCount(count)} (depots ${i*DEPOT_PAGE_SIZE+1}–${Math.min((i+1)*DEPOT_PAGE_SIZE,count)})</option>`).join("");
+const depotPager = `<div class="hc-toolbar hc-depot-pager" data-depot-pager><span class="hc-note" data-depot-count role="status" aria-live="polite"></span><div class="hc-actions"><button class="hc-btn" type="button" data-depot-prev>Previous</button><label class="hc-page-label">Page <select data-depot-page aria-label="Depot page"></select></label><button class="hc-btn" type="button" data-depot-next>Next</button></div></div>`;
+const setDepotPager=(scope,count,page)=>{
+  const pager=scope.querySelector("[data-depot-pager]"),select=pager.querySelector("[data-depot-page]");
+  pager.hidden=count===0;
+  const first=count?page*DEPOT_PAGE_SIZE+1:0,last=Math.min((page+1)*DEPOT_PAGE_SIZE,count);
+  pager.querySelector("[data-depot-count]").textContent=`${first}–${last} of ${count} depots`;
+  select.innerHTML=count?depotPageSelect(count):'<option value="0">No depots</option>';select.value=String(page);
+  pager.querySelector("[data-depot-prev]").disabled=page<=0;
+  pager.querySelector("[data-depot-next]").disabled=page>=depotPageCount(count)-1;
+};
+const bindDepotPager=(scope,changePage,getPage)=>{
+  const pager=scope.querySelector("[data-depot-pager]");
+  pager.querySelector("[data-depot-prev]").onclick=()=>changePage(getPage()-1);
+  pager.querySelector("[data-depot-next]").onclick=()=>changePage(getPage()+1);
+  pager.querySelector("[data-depot-page]").onchange=e=>changePage(Number(e.target.value));
+};
+// JSONB text contains separator whitespace; count it conservatively as well as
+// UTF-8 bytes, so clients do not accept files that exceed the server ceiling.
+const jsonBytes = value => new Blob([JSON.stringify(value)]).size;
+const jsonbBytes = value => {
+  let separators=0;
+  const walk=x=>{
+    if(Array.isArray(x)){separators+=Math.max(0,x.length-1);x.forEach(walk);}
+    else if(x&&typeof x==="object"){const keys=Object.keys(x);separators+=keys.length+Math.max(0,keys.length-1);keys.forEach(k=>walk(x[k]));}
+  };
+  walk(value);return jsonBytes(value)+separators;
+};
 const companyListMobileCss = `
   .hc-company-table,.hc-company-table tbody{display:block;width:100%}
   .hc-company-table colgroup{display:none}
@@ -118,6 +150,9 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
       .hc-company-table .hc-col-actions .hc-btn{white-space:nowrap;overflow-wrap:normal;word-break:normal}
       .hc-company-table .hc-col-distance .hc-note{overflow-wrap:break-word}
       .hc-company-table .hc-mobile-label{display:none}
+      .hc-depot-pager{margin:10px 0;gap:8px}.hc-depot-pager[hidden]{display:none!important}
+      .hc-page-label{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600}
+      .hc-page-label select{font:inherit;max-width:100%;padding:8px;border:1px solid #b9c9bf;border-radius:7px}
       @media(max-width:760px){${companyListMobileCss}}
       @container hc-register-list (max-width:650px){${companyListMobileCss}}
     </style>
@@ -241,7 +276,7 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
     request++;
     dialog.innerHTML=heading("Import companies and depots")+`
       <p class="hc-note">Download the template, complete it in Excel and save as CSV UTF-8 (comma delimited). Use <strong>company</strong> for a new company and <strong>depot</strong> for an additional branch. Depot rows must use the exact company name. For company rows, enter hire, supply or both in company_type. Leave company_type, website and keywords blank for depot rows.</p>
-      <p class="hc-note">Up to 500 rows per import. Existing company names and duplicate depot names are skipped, not updated. One optional departmental contact per row. Format telephone columns as Text in Excel to preserve leading zeros.</p>
+      <p class="hc-note">Up to ${MAX_IMPORT_ROWS.toLocaleString("en-GB")} rows per import and ${MAX_DEPOTS_PER_COMPANY.toLocaleString("en-GB")} depots per company, subject to the 4 MB import and 3.5 MB depot-data limits. Existing company names and duplicate depot names are skipped, not updated. One optional departmental contact per row. Format telephone columns as Text in Excel to preserve leading zeros.</p>
       <button type="button" class="hc-btn" data-template>Download CSV template</button>
       <label class="hc-search">Choose CSV file<input type="file" accept=".csv,text/csv" data-file></label>
       <div class="hc-actions" style="margin:12px 0"><button type="button" class="hc-btn primary" data-preview>Preview import</button><button type="button" class="hc-btn primary" data-apply disabled>Import previewed rows</button></div>
@@ -265,11 +300,11 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
       if(busy)return;reset();
       const selected=file.files?.[0];
       if(!selected||!/\.csv$/i.test(selected.name))return message("Choose a .csv file. In Excel, save as CSV UTF-8 (comma delimited).",true,st);
-      if(selected.size>2_000_000)return message("File must be under 2 MB.",true,st);
+      if(selected.size>MAX_IMPORT_BYTES)return message("File must be no more than 4 MB.",true,st);
       setBusy(true);message("Validating CSV and checking existing companies…",false,st);
       try{
         const parsed=parseCompanyCsv(await selected.text());
-        if(new Blob([JSON.stringify(parsed)]).size>2_000_000)throw Error("Import data exceeds 2 MB. Split it into smaller files.");
+        if(jsonbBytes(parsed)>MAX_IMPORT_BYTES)throw Error("Encoded import data exceeds 4 MB. Split it into smaller files.");
         const {data,error}=await supabase.rpc("dgs_import_hire_directory_v83",{p_rows:parsed,p_apply:false});
         if(error)throw error;
         if(destroyed)return;
@@ -320,48 +355,103 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
     const depots=Array.isArray(c.depots)?c.depots:[];
     dialog.innerHTML=heading(c.company_name)+`<p class="hc-note">${c.active?"Active company":"Archived company"}</p>
       <div class="hc-details">${detail("Company type",esc(companyTypeLabel(c)),true)}${detail("Address",lines([c.address_line_1,c.address_line_2,c.address_line_3,c.town,c.county,c.postcode]),true)}${detail("what3words",what3wordsLink(c.what3words),true)}${detail("Main telephone",phoneLink(c.telephone))}${detail("General email",emailLink(c.email))}${detail("Website",websiteLink(c.website),true)}${detail("Equipment / services keywords",esc(c.keywords),true)}${detail("Notes",esc(c.notes),true)}</div>
-      <h3>Additional depots / branches</h3>
-      ${depots.length?depots.map(d=>`<section class="hc-depot"><h4>${esc(d.depot_name)}</h4><div class="hc-details">${detail("Address",lines([d.address_line_1,d.address_line_2,d.address_line_3,d.town,d.county,d.postcode]),true)}${detail("what3words",what3wordsLink(d.what3words),true)}${detail("Depot telephone",phoneLink(d.telephone))}${detail("Depot email",emailLink(d.email))}${detail("Notes",esc(d.notes),true)}</div><h4>Depot contacts</h4>${contactCards(d.contacts)}</section>`).join(""):'<p class="hc-note">No additional depots recorded.</p>'}
+      <h3>Additional depots / branches (${depots.length.toLocaleString("en-GB")})</h3>
+      ${depots.length?`<label class="hc-search">Find depot / branch<input type="search" data-view-depot-search placeholder="Depot name, town or postcode"></label>${depotPager}<div data-view-depots></div>`:'<p class="hc-note">No additional depots recorded.</p>'}
       <h3>Departmental contacts</h3>${contactCards(contacts)}
       <div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Close</button>${canEdit?'<button type="button" class="hc-btn primary" data-edit-company>Edit company details</button>':""}</div>`;
     bindClose();dialog.querySelector("[data-edit-company]")?.addEventListener("click",()=>drawEdit(c,contacts));
+    if(depots.length){
+      let page=0,filtered=depots;
+      const list=dialog.querySelector("[data-view-depots]");
+      const renderPage=()=>{
+        page=Math.max(0,Math.min(page,depotPageCount(filtered.length)-1));
+        setDepotPager(dialog,filtered.length,page);
+        list.innerHTML=filtered.slice(page*DEPOT_PAGE_SIZE,(page+1)*DEPOT_PAGE_SIZE).map(d=>`<section class="hc-depot"><h4>${esc(d.depot_name)}</h4><div class="hc-details">${detail("Address",lines([d.address_line_1,d.address_line_2,d.address_line_3,d.town,d.county,d.postcode]),true)}${detail("what3words",what3wordsLink(d.what3words),true)}${detail("Depot telephone",phoneLink(d.telephone))}${detail("Depot email",emailLink(d.email))}${detail("Notes",esc(d.notes),true)}</div><h4>Depot contacts</h4>${contactCards(d.contacts)}</section>`).join("")||'<p class="hc-note">No depots match your search.</p>';
+      };
+      bindDepotPager(dialog,n=>{page=n;renderPage()},()=>page);
+      dialog.querySelector("[data-view-depot-search]").oninput=e=>{
+        const term=e.target.value.trim().toLowerCase();
+        filtered=depots.filter(d=>[d.depot_name,d.address_line_1,d.address_line_2,d.address_line_3,d.town,d.county,d.postcode,d.telephone].some(v=>String(v||"").toLowerCase().includes(term)));
+        page=0;renderPage();
+      };
+      renderPage();
+    }
   }
   function drawEdit(c,contacts){
-    dialog.innerHTML=heading(c?"Edit company":"Add company")+`<form data-company-form><div class="hc-grid" style="margin:16px 0">${fieldsHtml(companyFields,c?{...c,company_type:companyType(c)}:{})}</div><h3>Additional depots / branches</h3><div data-depots></div><button type="button" class="hc-btn primary" data-add-depot>+ Add depot / branch</button><h3 style="margin-top:18px">Departmental contacts</h3><div data-contacts></div><button type="button" class="hc-btn primary" data-add-contact>+ Add departmental contact</button><p class="hc-status" data-save-status role="status" aria-live="polite"></p><div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Cancel</button><button class="hc-btn primary" type="submit">Save company details</button></div></form>`;
+    dialog.innerHTML=heading(c?"Edit company":"Add company")+`<form data-company-form><div class="hc-grid" style="margin:16px 0">${fieldsHtml(companyFields,c?{...c,company_type:companyType(c)}:{})}</div><h3>Additional depots / branches</h3>${depotPager}<div data-depots></div><button type="button" class="hc-btn primary" data-add-depot>+ Add depot / branch</button><h3 style="margin-top:18px">Departmental contacts</h3><div data-contacts></div><button type="button" class="hc-btn primary" data-add-contact>+ Add departmental contact</button><p class="hc-status" data-save-status role="status" aria-live="polite"></p><div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Cancel</button><button class="hc-btn primary" type="submit">Save company details</button></div></form>`;
     bindClose();
     const form=dialog.querySelector("form"),host=form.querySelector("[data-contacts]"),depotHost=form.querySelector("[data-depots]");
     bindLocationLinks(form);
-    function addContact(contact={},target=host,prefix="contact_",limit=100){
-      if(target.children.length>=limit)return message("Maximum "+limit+" contacts for this location.",true,form.querySelector("[data-save-status]"));
+    const draftFields=(fields,data)=>Object.fromEntries(fields.map(([name])=>[name,String(data?.[name]??"").trim()]));
+    const depotDrafts=(Array.isArray(c?.depots)?c.depots:[]).map(d=>({...draftFields(depotFields,d),contacts:(Array.isArray(d.contacts)?d.contacts:[]).map(x=>draftFields(contactFields,x))}));
+    let depotPage=0;
+    const read=(scope,fields,prefix="")=>Object.fromEntries(fields.map(([name])=>[name,scope.querySelector(`[name="${prefix+name}"]`).value.trim()]));
+    const readDepot=section=>{
+      const depot=read(section,depotFields,"depot_");
+      depot.contacts=[...section.querySelector("[data-depot-contacts]").children].map(s=>read(s,contactFields,"depot_contact_"));
+      return depot;
+    };
+    function persistDepotPage(){
+      [...depotHost.children].forEach((section,i)=>{depotDrafts[depotPage*DEPOT_PAGE_SIZE+i]=readDepot(section);});
+    }
+    function addContact(contact={},target=host,prefix="contact_",limit=100,existing=false){
+      if(!existing&&target.children.length>=limit)return message("Maximum "+limit+" contacts for this location.",true,form.querySelector("[data-save-status]"));
       const section=document.createElement("section");section.className="hc-contact";section.innerHTML=`<div class="hc-toolbar"><h4>Contact</h4><button class="hc-btn danger" type="button" data-remove>Remove contact</button></div><div class="hc-grid">${fieldsHtml(contactFields,contact,prefix)}</div>`;target.appendChild(section);
       section.querySelector("[data-remove]").onclick=()=>{if(!busy&&confirm("Remove this contact from the company? Changes take effect when saved."))section.remove();};
     }
-    function addDepot(depot={}){
-      if(depotHost.children.length>=100)return message("Maximum 100 depots per company.",true,form.querySelector("[data-save-status]"));
+    function mountDepot(depot,index){
       const section=document.createElement("section");section.className="hc-depot";
       section.innerHTML=`<div class="hc-toolbar"><h4>Depot / branch</h4><button type="button" class="hc-btn danger" data-remove-depot>Remove depot</button></div><div class="hc-grid">${fieldsHtml(depotFields,depot,"depot_")}</div><h4 style="margin-top:14px">Depot contacts</h4><div data-depot-contacts></div><button type="button" class="hc-btn primary" data-add-depot-contact>+ Add depot contact</button>`;
       depotHost.appendChild(section);bindLocationLinks(section,"depot_");
       const contactHost=section.querySelector("[data-depot-contacts]");
-      (Array.isArray(depot.contacts)?depot.contacts:[]).forEach(x=>addContact(x,contactHost,"depot_contact_",25));
+      (Array.isArray(depot.contacts)?depot.contacts:[]).forEach(x=>addContact(x,contactHost,"depot_contact_",25,true));
       section.querySelector("[data-add-depot-contact]").onclick=()=>{if(!busy)addContact({},contactHost,"depot_contact_",25);};
-      section.querySelector("[data-remove-depot]").onclick=()=>{if(!busy&&confirm("Remove this depot and its contacts? Changes take effect when saved."))section.remove();};
+      section.querySelector("[data-remove-depot]").onclick=()=>{
+        if(busy||!confirm("Remove this depot and its contacts? Changes take effect when saved."))return;
+        persistDepotPage();depotDrafts.splice(index,1);renderDepotPage();
+      };
     }
-    (Array.isArray(c?.depots)?c.depots:[]).forEach(d=>addDepot(d));form.querySelector("[data-add-depot]").onclick=()=>{if(!busy)addDepot();};
-    contacts.forEach(x=>addContact(x));form.querySelector("[data-add-contact]").onclick=()=>{if(!busy)addContact();};
+    function renderDepotPage(){
+      depotPage=Math.max(0,Math.min(depotPage,depotPageCount(depotDrafts.length)-1));
+      depotHost.innerHTML="";
+      const start=depotPage*DEPOT_PAGE_SIZE;
+      depotDrafts.slice(start,start+DEPOT_PAGE_SIZE).forEach((d,i)=>mountDepot(d,start+i));
+      setDepotPager(form,depotDrafts.length,depotPage);
+      form.querySelector("[data-add-depot]").disabled=depotDrafts.length>=MAX_DEPOTS_PER_COMPANY;
+    }
+    function changeDepotPage(n){
+      if(busy)return;
+      persistDepotPage();depotPage=n;renderDepotPage();
+    }
+    bindDepotPager(form,changeDepotPage,()=>depotPage);
+    renderDepotPage();
+    form.querySelector("[data-add-depot]").onclick=()=>{
+      if(busy)return;
+      persistDepotPage();
+      if(depotDrafts.length>=MAX_DEPOTS_PER_COMPANY)return message("Maximum "+MAX_DEPOTS_PER_COMPANY+" depots per company.",true,form.querySelector("[data-save-status]"));
+      depotDrafts.push({contacts:[]});depotPage=depotPageCount(depotDrafts.length)-1;renderDepotPage();
+    };
+    contacts.forEach(x=>addContact(x,host,"contact_",100,true));form.querySelector("[data-add-contact]").onclick=()=>{if(!busy)addContact();};
     form.onsubmit=async e=>{
       e.preventDefault();if(busy)return;
-      const read=(scope,fields,prefix="")=>Object.fromEntries(fields.map(([name])=>[name,scope.querySelector(`[name="${prefix+name}"]`).value.trim()]));
+      persistDepotPage();
       const company=read(form,companyFields),allContacts=[...host.children].map(s=>read(s,contactFields,"contact_"));
-      company.depots=[...depotHost.children].map(section=>{
-        const depot=read(section,depotFields,"depot_");
-        depot.contacts=[...section.querySelector("[data-depot-contacts]").children].map(s=>read(s,contactFields,"depot_contact_"));
-        return depot;
-      });
+      // Include all loaded and edited depots, even when only one page is mounted.
+      company.depots=depotDrafts.map(d=>({...d,contacts:d.contacts.map(x=>({...x}))}));
+      if(c?.updated_at)company.expected_updated_at=c.updated_at;
       const st=form.querySelector("[data-save-status]"),submit=form.querySelector("[type=submit]");
       if(company.what3words&&!validWhat3words(company.what3words))return message("Enter what3words as three words separated by full stops.",true,st);
       company.what3words=normalizeWhat3words(company.what3words);
-      if(company.depots.some(d=>!d.depot_name||d.contacts.some(x=>!x.department)||d.what3words&&!validWhat3words(d.what3words)))return message("Enter a name for each depot, a department for each contact and a valid what3words if supplied.",true,st);
+      if(company.depots.length>MAX_DEPOTS_PER_COMPANY)return message("Maximum "+MAX_DEPOTS_PER_COMPANY+" depots per company. No changes have been saved.",true,st);
+      const emailInput=document.createElement("input");emailInput.type="email";
+      const validEmail=value=>{emailInput.value=value||"";return emailInput.checkValidity();};
+      const invalidDepot=company.depots.findIndex(d=>!String(d.depot_name||"").trim()||d.contacts.some(x=>!String(x.department||"").trim()||!validEmail(x.email))||d.what3words&&!validWhat3words(d.what3words)||!validEmail(d.email));
+      if(invalidDepot>=0){
+        depotPage=Math.floor(invalidDepot/DEPOT_PAGE_SIZE);renderDepotPage();
+        return message("Check depot "+(invalidDepot+1)+": enter a name and department for each contact, and valid email/what3words details if supplied.",true,st);
+      }
       company.depots.forEach(d=>{d.what3words=normalizeWhat3words(d.what3words);});
+      if(jsonbBytes(company.depots)>MAX_DEPOT_BYTES)return message("Depot details exceed 3.5 MB. Shorten excessive notes before saving. No changes have been saved.",true,st);
       if(!companyTypes.some(([value])=>value===company.company_type))return message("Choose a company type.",true,st);
       if(!company.company_name||allContacts.some(x=>!x.department))return message("Enter a company name and a department for each contact.",true,st);
       busy=true;submit.disabled=true;message("Saving company…",false,st);

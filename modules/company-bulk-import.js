@@ -1,4 +1,10 @@
 // CSV import only; no Excel runtime or third-party scripts are needed.
+// Keep these limits in sync with the V83.32 database migration.
+export const MAX_IMPORT_ROWS=2500;
+export const MAX_DEPOTS_PER_COMPANY=2000;
+export const MAX_IMPORT_BYTES=4_000_000;
+export const MAX_DEPOT_BYTES=3_500_000;
+
 export const CSV_HEADERS = [
   "record_type","company_name","company_type","depot_name","address_line_1",
   "address_line_2","address_line_3","town","county","postcode","what3words",
@@ -32,7 +38,7 @@ export function parseCompanyCsv(raw){
   if(quoted)fail("Unclosed quoted field.");
   if(field||row.length||closed)pushRow();
   if(records.length<2)throw Error("The CSV must contain a header and at least one data row.");
-  if(records.length>501)throw Error("Maximum 500 company/depot rows per import.");
+  if(records.length>MAX_IMPORT_ROWS+1)throw Error("Maximum "+MAX_IMPORT_ROWS+" company/depot rows per import.");
   const headers=records.shift().values.map(x=>x.trim().toLowerCase().replace(/[\s-]+/g,"_"));
   if(new Set(headers).size!==headers.length)throw Error("Duplicate CSV column headers.");
   if(headers.some(h=>!CSV_HEADERS.includes(h)))throw Error("Unknown CSV column. Use the downloaded template and save as CSV UTF-8 (comma delimited).");
