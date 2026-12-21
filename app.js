@@ -5,7 +5,7 @@ import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js";
 import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=83.27";
 import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.34";
 import { mountSiteRegister } from "./modules/site-register.js";
-import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js";
+import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js?v=83.37";
 import { mountExcavationInspections, readExcavationTasks, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.36.1";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 
@@ -89,6 +89,33 @@ import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdow
       .sidebar .sidebar-modules .nav-item { width:auto; flex:0 0 auto; white-space:nowrap; }
     }
     .btn.secondary, .btn.return { background:#fff !important; color:#17452f !important; border-color:#b9c9bf !important; }
+    /* Match the excavation inspection's compact camera/gallery controls.
+       Keep the real native file inputs accessible; only their visual chrome is hidden. */
+    .pc-module .pc-photo-actions, .wsi .wsi-photo-actions {
+      display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px;
+    }
+    .pc-module .pc-photo-actions .pc-file-label, .wsi .wsi-photo-picker {
+      position:relative; display:inline-flex; flex-direction:row; align-items:center;
+      justify-content:center; background:#168447; color:#fff; border-radius:7px;
+      padding:8px 12px; font-weight:600; font-size:13px; line-height:1.35;
+      min-height:34px; box-sizing:border-box; cursor:pointer; overflow:hidden; margin:0;
+    }
+    .pc-module .pc-photo-actions .pc-file-label:focus-within,
+    .wsi .wsi-photo-picker:focus-within {
+      outline:2px solid #0f3b2c; outline-offset:2px;
+    }
+    .pc-module .pc-photo-actions .pc-file-label:has(input:disabled),
+    .wsi .wsi-photo-picker:has(input:disabled) {
+      opacity:.55; cursor:default;
+    }
+    .pc-module .pc-photo-actions .pc-file-label input[type="file"],
+    .wsi .wsi-photo-picker input[type="file"] {
+      position:absolute; inset:0; width:100%; height:100%; opacity:0;
+      margin:0; padding:0; cursor:pointer;
+    }
+    .pc-module .pc-photo-actions .pc-file-label input:disabled,
+    .wsi .wsi-photo-picker input:disabled { cursor:default; }
+    .wsi [data-photo-status]:empty { display:none; }
     .status.active-status { background:#e4f4e9 !important; color:#17643a !important; }
     .table-wrap, table { color:#17251d; }
     @media (max-width:760px) {
