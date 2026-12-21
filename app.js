@@ -290,23 +290,49 @@ function bindWeeklyDashboardTasks(host) {
   host?.querySelectorAll("[data-weekly-action]").forEach(b=>b.onclick=()=>openWeeklySiteInspection(null,b.dataset.weeklyAction));
 }
 const WEEKLY_REVIEW_NOTICE_KEY="site_inspections_weekly_review";
-async function readDashboardNotices(userId,healthSafety){
+// Handbook tasks and notices belong to a specific published revision, not
+// to the mere existence of any outstanding handbook assignment.
+async function readCurrentHandbookState(userId){
+  const {data: current,error: revisionError}=await supabase.from("dgs_handbook_revisions")
+    .select("id").eq("is_current",true).maybeSingle();
+  if(revisionError)return {rows:[],error:revisionError};
+  if(!current)return {rows:[],error:null};
+  const {data: assignments,error: assignmentError}=await supabase.from("dgs_handbook_assignments")
+    .select("id,revision_id,due_date,status,task_id").eq("user_id",userId).eq("revision_id",current.id);
+  if(assignmentError)return {rows:[],error:assignmentError};
+  const {data: acks,error: ackError}=await supabase.from("dgs_handbook_acknowledgements")
+    .select("assignment_id").eq("user_id",userId).eq("revision_id",current.id);
+  const acknowledged=new Set((acks||[]).map(a=>a.assignment_id));
+  return {rows:(assignments||[]).filter(a=>a.status!=="Completed"&&!acknowledged.has(a.id)),error:ackError||null};
+}
+function filterDashboardNotices(rows,handbookState){
+  const pendingRevisions=new Set(handbookState.rows.map(a=>a.revision_id));
+  const seenHandbook=new Set();
+  return rows.filter(n=>{
+    if(n.read_at)return false;
+    if(n.app_key!=="handbook")return true;
+    // On a load error do not silently hide a real mandatory notification.
+    if(handbookState.error)return true;
+    if(!pendingRevisions.has(n.related_id)||seenHandbook.has(n.related_id))return false;
+    seenHandbook.add(n.related_id);return true;
+  });
+}
+async function readDashboardNotices(userId,healthSafety,handbookState){
   const base=()=>supabase.from("dgs_notifications").select("id,title,message,created_at,read_at,related_id,app_key")
     .eq("user_id",userId).is("read_at",null).order("created_at",{ascending:false});
-  const other=base().neq("app_key",WEEKLY_REVIEW_NOTICE_KEY).limit(8);
-  // Weekly review notifications have their own allocation, so other unread notices cannot hide them.
+  const other=base().neq("app_key",WEEKLY_REVIEW_NOTICE_KEY).neq("app_key","handbook").limit(8);
+  // Mandatory handbook and weekly review notices have their own allocations.
   const review=healthSafety?base().eq("app_key",WEEKLY_REVIEW_NOTICE_KEY).limit(100):Promise.resolve({data:[],error:null});
-  const [a,b]=await Promise.all([other,review]);
-  if(a.error)console.warn(a.error);if(b.error)console.warn(b.error);
-  return {rows:[...(a.data||[]),...(b.data||[])].sort((x,y)=>String(y.created_at).localeCompare(String(x.created_at))),error:a.error||b.error||null};
-}
-function filterDashboardNotices(rows,outstandingHandbookCount,handbookTaskCompleted){
-  return rows.filter(n=>!n.read_at).filter(n=>n.app_key===WEEKLY_REVIEW_NOTICE_KEY||
-    !(/handbook/i.test(`${n.title} ${n.message}`)&&(outstandingHandbookCount===0||handbookTaskCompleted)));
+  const pending=[...new Set(handbookState.rows.map(a=>a.revision_id))];
+  const handbook=handbookState.error?base().eq("app_key","handbook").limit(8):
+    pending.length?base().eq("app_key","handbook").in("related_id",pending).limit(8):Promise.resolve({data:[],error:null});
+  const [a,b,c]=await Promise.all([other,review,handbook]);
+  if(a.error)console.warn(a.error);if(b.error)console.warn(b.error);if(c.error)console.warn(c.error);
+  return {rows:[...(a.data||[]),...(b.data||[]),...(c.data||[])].sort((x,y)=>String(y.created_at).localeCompare(String(x.created_at))),error:a.error||b.error||c.error||null};
 }
 function dashboardNoticesHtml(rows,error=null){
   return (error?`<div class="error">Some notifications could not load: ${esc(error.message||"Please try again.")}</div>`:"")+(rows.length?rows.map(n=>{
-    const handbookNotice=/handbook/i.test(`${n.title} ${n.message}`),puwerAlert=n.app_key==="plant_checks"&&/DO NOT USE/i.test(n.title),puwerSignoffNotice=n.app_key==="plant_checks"&&/PUWER inspection sign-off required/i.test(n.title),weeklyReview=n.app_key===WEEKLY_REVIEW_NOTICE_KEY;
+    const handbookNotice=n.app_key==="handbook",puwerAlert=n.app_key==="plant_checks"&&/DO NOT USE/i.test(n.title),puwerSignoffNotice=n.app_key==="plant_checks"&&/PUWER inspection sign-off required/i.test(n.title),weeklyReview=n.app_key===WEEKLY_REVIEW_NOTICE_KEY;
     return `<div class="task-row ${!n.read_at&&(handbookNotice||puwerAlert||puwerSignoffNotice)?"action-required-row":""}"><div><b>${esc(n.title)}</b><div class="meta">${esc(n.message)} · ${new Date(n.created_at).toLocaleString("en-GB")}</div></div><div class="row-actions"><span class="status ${n.read_at?"":"pending-status"}">${n.read_at?"Read":"New"}</span>${puwerAlert&&!n.read_at?`<button class="btn primary" data-view-puwer="${esc(n.related_id||"")}">Open PUWER checks</button>`:""}${weeklyReview&&!n.read_at?`<button class="btn primary" data-view-weekly-review="${esc(n.related_id||"")}">View inspections</button>`:""}${(puwerAlert||puwerSignoffNotice||weeklyReview)&&!n.read_at?`<button class="btn danger" data-read-notice="${esc(n.id)}" ${weeklyReview?`data-notice-version="${esc(n.created_at)}"`:""}>Mark as read</button>`:""}</div></div>`;
   }).join(""):error?"":'<div class="empty">No notifications.</div>');
 }
@@ -340,27 +366,20 @@ async function dashboard() {
   const weeklyDashboard = await readWeeklyDashboardTasks(true);
   const { data: tasks, error } = await supabase.from("dgs_tasks").select("id,title,description,due_date,status").eq("assigned_to", profile.id).eq("status", "outstanding").order("created_at", { ascending: false });
   if (error && error.code !== "42P01") console.warn(error);
-  const {rows:notices,error:noticeError}=await readDashboardNotices(profile.id,profile.role==="Health & Safety");
-  const { data: handbookAssignments, error: handbookError } = await supabase.from("dgs_handbook_assignments")
-    .select("id,revision_id,due_date,status,task_id").eq("user_id", profile.id).order("assigned_at", { ascending: false });
-  if (handbookError) console.warn(handbookError);
-  const assignmentIds = (handbookAssignments || []).map(a => a.id);
-  let acknowledged = new Set();
-  if (assignmentIds.length) {
-    const { data: acks, error: ackError } = await supabase.from("dgs_handbook_acknowledgements")
-      .select("assignment_id").eq("user_id", profile.id).in("assignment_id", assignmentIds);
-    if (ackError) console.warn(ackError);
-    acknowledged = new Set((acks || []).map(a => a.assignment_id));
-  }
- const outstandingHandbook = (handbookAssignments || []).filter(a => a.status !== "Completed" && !acknowledged.has(a.id));
-const handbookTaskCompleted = (tasks || []).some(t => /handbook/i.test(`${t.title} ${t.description || ""}`) && String(t.status || "").toLowerCase() === "completed");
-const visibleNotices = filterDashboardNotices(notices,outstandingHandbook.length,handbookTaskCompleted);
-const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${t.description || ""}`) && (outstandingHandbook.length === 0 || handbookTaskCompleted)));
+  const handbookState=await readCurrentHandbookState(profile.id);
+  if(handbookState.error)console.warn(handbookState.error);
+  const outstandingHandbook=handbookState.rows;
+  const {rows:notices,error:noticeError}=await readDashboardNotices(profile.id,profile.role==="Health & Safety",handbookState);
+  const visibleNotices=filterDashboardNotices(notices,handbookState);
+  // The dedicated Action required card handles the current handbook task.
+  // Historical generated handbook tasks must not appear in the general list.
+  const visibleTasks=(tasks||[]).filter(t=>!/^Read DGS Company Handbook\s*[–—-]\s*Revision\b/i.test(t.title||""));
   const { data: toolboxTasks, error: toolboxTaskError } = await supabase.from("dgs_toolbox_tbt_tasks").select("id,batch_id,status,created_at,dgs_toolbox_tbt_batches(site_name,due_date,toolbox_talk_id)").eq("user_id", profile.id).eq("status", "outstanding").order("created_at", { ascending: false });
   if (toolboxTaskError) console.warn("Toolbox task load:", toolboxTaskError.message);
   const outstandingToolboxTasks = toolboxTasks || [];
   const tiles = sortedDropdown(APP_LIST.filter(([key]) => key !== "dashboard" && key !== "user_management" && permissions[key]), ([,label])=>label).map(([key,label]) => `<article class="app-tile"><div><h3>${esc(label)}</h3><p>Open your authorised DGS workspace.</p></div><button class="btn primary" data-open="${key}">Open</button></article>`).join("");
   shell(`<section class="card"><div class="section-heading"><h2>Notifications</h2></div><div id="dashboard-notices">${dashboardNoticesHtml(visibleNotices,noticeError)}</div></section>
+  ${handbookState.error ? `<section class="card"><p class="error">Company Handbook task status could not be fully checked. Reopen the handbook to confirm your reading tasks.</p><button class="btn secondary" data-open-handbook>Open Company Handbook</button></section>` : ""}
   ${outstandingHandbook.length ? `<section class="card action-required-card"><div class="section-heading"><h2>Action required</h2><span class="status blocked-status">Outstanding</span></div><p>You have ${outstandingHandbook.length} outstanding Company Handbook reading ${outstandingHandbook.length === 1 ? "task" : "tasks"}. Please read the latest revision and confirm your acknowledgement.</p><button class="btn danger" data-open-handbook>Open handbook and complete task</button></section>` : ""}
   <section class="card"><div class="section-heading"><h2>My To Do List</h2></div>${visibleTasks.length || outstandingToolboxTasks.length ? `${visibleTasks.map(t => { const handbookTask = /handbook/i.test(`${t.title} ${t.description || ""}`); const puwerTask = /^PUWER sign-off:/i.test(t.title || ""); return `<div class="task-row ${handbookTask && outstandingHandbook.length || puwerTask ? "action-required-row" : ""}"><div><b>${esc(t.title)}</b><div class="meta">${esc(t.description || "")}${t.due_date ? " · Due " + esc(t.due_date) : ""}</div></div><div class="row-actions">${handbookTask ? "" : `<span class="status pending-status">${esc(t.status || "Open")}</span>`}${handbookTask ? '<button class="btn secondary" data-open-handbook>Open</button>' : puwerTask ? '<button class="btn danger" data-open-puwer-signoff>Review and sign off</button>' : ""}</div></div>`; }).join("")}${outstandingToolboxTasks.map(t => `<div class="task-row action-required-row"><div><b>Toolbox Talk – ${esc(t.dgs_toolbox_tbt_batches?.site_name || "Site assignment")}</b><div class="meta">${esc(t.dgs_toolbox_tbt_batches?.toolbox_talk_id ? "Attendance required" : "Toolbox Talk attendance required")}${t.dgs_toolbox_tbt_batches?.due_date ? " · Due " + esc(t.dgs_toolbox_tbt_batches.due_date) : ""}</div></div><div class="row-actions"><span class="status pending-status">Outstanding</span><button class="btn secondary" data-open-toolbox>Open</button></div></div>`).join("")}` : ""}<div id="weekly-site-inspection-tasks">${weeklyDashboardTaskHtml(weeklyDashboard)}</div><div id="dashboard-no-tasks" class="empty" ${visibleTasks.length||outstandingToolboxTasks.length||weeklyDashboard.rows.length||weeklyDashboard.error||weeklyDashboard.actions.length||weeklyDashboard.actionError?"hidden":""}>No tasks assigned.</div></section><section class="card"><div class="section-heading"><h2>Available Modules</h2></div>${tiles || '<div class="empty">No additional applications have been assigned to your account.</div>'}</section>`, "Dashboard");
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => navigate(b.dataset.open));
@@ -383,9 +402,16 @@ const visibleTasks = (tasks || []).filter(t => !(/handbook/i.test(`${t.title} ${
         const empty=document.querySelector("#dashboard-no-tasks");
         if(empty)empty.hidden=Boolean(visibleTasks.length||outstandingToolboxTasks.length||next.rows.length||next.error||next.actions.length||next.actionError);
         if(profile.role==="Health & Safety"&&noticeHost?.isConnected&&!noticeHost.querySelector("button:disabled")){
-          const latest=await readDashboardNotices(userId,true);
+          const currentHandbook=await readCurrentHandbookState(userId);
+          if(currentSection!=="dashboard"||profile?.id!==userId||!noticeHost.isConnected||noticeHost.querySelector("button:disabled"))return;
+          // If the current task changed, redraw its action card as well.
+          if(Boolean(currentHandbook.error)!==Boolean(handbookState.error)||
+             currentHandbook.rows.map(a=>a.id).join(",")!==outstandingHandbook.map(a=>a.id).join(",")){
+            await dashboard();return;
+          }
+          const latest=await readDashboardNotices(userId,true,currentHandbook);
           if(currentSection==="dashboard"&&profile?.id===userId&&noticeHost.isConnected&&!noticeHost.querySelector("button:disabled")&&!latest.error){
-            const html=dashboardNoticesHtml(filterDashboardNotices(latest.rows,outstandingHandbook.length,handbookTaskCompleted));
+            const html=dashboardNoticesHtml(filterDashboardNotices(latest.rows,currentHandbook));
             if(noticeHost.innerHTML!==html){noticeHost.innerHTML=html;bindDashboardNotices(noticeHost);}
           }
         }
@@ -699,14 +725,17 @@ async function handbookModule() {
 
   const ackByAssignment = new Map((acknowledgements || []).map(a => [a.assignment_id, a]));
   const currentRevision = (revisions || []).find(r => r.is_current);
-  const openAssignments = (assignments || []).filter(a => a.status !== "Completed");
+  const openAssignments = (assignments || []).filter(a => a.revision_id===currentRevision?.id && a.status!=="Completed" && !ackByAssignment.has(a.id));
   const assignmentRows = (assignments || []).map(a => {
     const rev = (revisions || []).find(r => r.id === a.revision_id);
     const ack = ackByAssignment.get(a.id);
-    return `<div class="task-row"><div><b>${esc(rev?.title || "DGS Company Handbook")} – Revision ${esc(rev?.revision_number || "Unknown")}</b><div class="meta">Due ${esc(a.due_date)}${ack ? ` · Confirmed ${new Date(ack.acknowledged_at).toLocaleString("en-GB")}` : ""}</div></div><span class="status ${ack ? "active-status" : "pending-status"}">${ack ? "Completed" : "Outstanding"}</span></div>`;
+    const superseded=!!rev&&!rev.is_current;
+    const label=ack?"Completed":superseded?"Superseded – not acknowledged":a.status==="Completed"?"Completed":"Outstanding";
+    const tone=ack||a.status==="Completed"?"active-status":superseded?"":"pending-status";
+    return `<div class="task-row"><div><b>${esc(rev?.title || "DGS Company Handbook")} – Revision ${esc(rev?.revision_number || "Unknown")}</b><div class="meta">Due ${esc(a.due_date)}${ack ? ` · Confirmed ${new Date(ack.acknowledged_at).toLocaleString("en-GB")}` : ""}</div></div><span class="status ${tone}">${esc(label)}</span></div>`;
   }).join("");
 
-  const adminPanel = isAdmin() ? `<section class="card"><h2>Publish a new revision</h2><p class="muted">Publishing makes this the latest handbook and creates a mandatory reading task and notification for every active non-client employee.</p>
+  const adminPanel = isAdmin() ? `<section class="card"><h2>Publish a new revision</h2><p class="muted">Publishing makes this the latest handbook, replaces older reading reminders and creates a mandatory reading task and notification for every active non-client employee. Previous acknowledgements are retained.</p>
     <form id="handbook-publish-form">
       <div class="filters"><label class="field">Revision number<input name="revision_number" placeholder="e.g. 05" required></label><label class="field">Issue date<input name="issue_date" type="date" required></label><label class="field">Acknowledgement due date<input name="due_date" type="date" required></label></div>
       <label class="field">Revision notes<textarea name="revision_notes" rows="3" placeholder="Summarise the changes in this revision"></textarea></label>
@@ -729,7 +758,7 @@ async function handbookModule() {
   });
 
   if (openAssignments.length) {
-    const latestTask = openAssignments.find(a => a.revision_id === currentRevision?.id) || openAssignments[0];
+    const latestTask = openAssignments[0];
     const latestRev = (revisions || []).find(r => r.id === latestTask.revision_id);
     if (latestRev) {
       const taskCard = document.createElement("section");
