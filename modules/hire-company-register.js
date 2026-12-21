@@ -42,6 +42,12 @@ const fieldsHtml = (fields,data={},prefix="") => fields.map(([name,label,type,ma
     `<input ${attr} type="${type}" value="${esc(data[name])}" ${name==="website"?'placeholder="https://..."':name==="what3words"?'placeholder="///word.word.word" autocomplete="off" spellcheck="false"':name==="department"?'placeholder="e.g. Hire desk, Accounts, Breakdowns"':name==="keywords"?'placeholder="e.g. dumper, excavator, pump, telehandler"':""}>`;
   return `<label class="${["company_name","company_type","depot_name","notes","department","keywords"].includes(name)?"hc-wide":""}">${esc(label)}${field}${name==="what3words"?'<a data-location-link="what3words" class="hc-location-link" target="_blank" rel="noopener noreferrer" hidden>Open in what3words</a>':name==="website"?'<a data-location-link="website" class="hc-location-link" target="_blank" rel="noopener noreferrer" hidden>Open website</a>':""}${name==="keywords"?'<span class="hc-note" style="font-weight:400">Separate keywords with commas. These help users find this company by equipment or service.</span>':""}</label>`;
 }).join("");
+const disclosure = (label,html) => html ? `<details class="hc-disclosure"><summary>${esc(label)}</summary>${html}</details>` : "";
+const editFieldsHtml = (fields,data={},prefix="") => {
+  const isOptionalDetail=([name])=>name==="keywords"||name==="notes";
+  const main=fields.filter(f=>!isOptionalDetail(f)),optional=fields.filter(isOptionalDetail);
+  return `<div class="hc-grid">${fieldsHtml(main,data,prefix)}</div>${optional.length?disclosure(optional.some(([name])=>name==="keywords")?"Keywords / notes":"Notes",`<div class="hc-grid">${fieldsHtml(optional,data,prefix)}</div>`):""}`;
+};
 const phoneLink = value => value ? `<a href="tel:${esc(String(value).replace(/[^\d+]/g,""))}">${esc(value)}</a>` : "";
 const emailLink = value => value ? `<a href="mailto:${esc(encodeURIComponent(value).replace(/%40/g,"@"))}">${esc(value)}</a>` : "";
 // Accept an optional /// prefix and store only the three words.
@@ -131,6 +137,15 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
     <style>
       .hc-wrap{display:grid;gap:16px;color:#17251d}.hc-toolbar,.hc-actions,.hc-tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}.hc-tabs,.hc-actions{justify-content:flex-start}.hc-btn{font:inherit;cursor:pointer;border:1px solid #b9c9bf;border-radius:8px;padding:9px 13px;background:#fff;color:#17452f}.hc-btn.primary,.hc-btn[aria-pressed=true]{background:#168447;color:white;border-color:#168447}.hc-btn.danger{background:#fce8e7;color:#862c26;border-color:#e6b8b5}.hc-btn.danger[aria-pressed=true]{box-shadow:inset 0 0 0 2px #862c26}.hc-btn:disabled{opacity:.55;cursor:wait}.hc-note{font-size:13px;color:#52665a}.hc-card{border:1px solid #d5e1d9;padding:15px;border-radius:12px}.hc-table-wrap{overflow:auto}.hc-table{width:100%;border-collapse:collapse;font-size:14px}.hc-table th,.hc-table td{padding:11px 9px;text-align:left;border-bottom:1px solid #e3e8e5;vertical-align:middle;overflow-wrap:anywhere}.hc-table th{background:#f4f7f4}.hc-search,.hc-grid label{display:grid;gap:6px;font-weight:600;font-size:13px;min-width:0}.hc-search input,.hc-search select,.hc-grid input,.hc-grid select,.hc-grid textarea{box-sizing:border-box;width:100%;padding:9px;border:1px solid #b9c9bf;border-radius:7px;font:inherit}.hc-search{margin:14px 0 4px}.hc-searches{display:grid;grid-template-columns: minmax(0,1.15fr) minmax(0,1fr) minmax(150px,.8fr);gap:12px;align-items:start}.hc-distance-panel{margin-top:12px;padding:12px;border:1px solid #d5e1d9;border-radius:8px;background:#f8faf8}.hc-distance-panel h3{margin:0 0 8px;font-size:15px}.hc-distance-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end}.hc-distance-controls .hc-search{margin:0}.hc-distance-actions{display:flex;flex-wrap:wrap;gap:6px}.hc-distance-status{margin:7px 0 0}.hc-distance-value{font-weight:700;color:#176b43;white-space:nowrap}.hc-depot{padding:14px;border:1px solid #cddcd2;border-radius:9px;margin:12px 0;background:#fafcfa}.hc-depot h4{margin:0;font-size:15px}.hc-depot .hc-contact{background:white}.hc-depot .hc-toolbar{margin-bottom:8px}.hc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.hc-wide{grid-column:1/-1}.hc-dialog{box-sizing:border-box;width:min(740px,calc(100% - 24px));max-height:90vh;border:1px solid #d5e1d9;border-radius:12px;padding:20px;color:#17251d;background:#fff;overflow:auto}.hc-dialog::backdrop{background:#0008}.hc-dialog h2,.hc-dialog h3{margin:0}.hc-contact{padding:12px;border:1px solid #d5e1d9;border-radius:9px;margin:10px 0}.hc-contact h4{margin:0 0 8px}.hc-dialog a,.hc-table a{color:#176b43;text-decoration:underline;overflow-wrap:anywhere}.hc-location-link{font-weight:400;font-size:13px;justify-self:start}.hc-location-link[hidden]{display:none!important}.hc-details{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));margin:14px 0}.hc-details div{overflow-wrap:anywhere;white-space:pre-wrap}.hc-details strong{display:block;font-size:13px;color:#52665a;margin-bottom:4px}.hc-status{min-height:18px;font-size:13px;color:#52665a}.hc-status.error{color:#9f2020}.hc-empty{padding:18px;background:#f4f7f4;text-align:center;color:#52665a;border-radius:8px}.hc-dialog .hc-footer{justify-content:flex-end;margin-top:18px}@media(max-width:850px){.hc-distance-controls{grid-template-columns:1fr 1fr}.hc-distance-actions{grid-column:1/-1}}@media(max-width:600px){.hc-searches,.hc-grid,.hc-details,.hc-distance-controls{grid-template-columns:1fr}.hc-dialog,.hc-card{padding:12px}.hc-table{font-size:13px}}
 
+      /* Optional details remain mounted and editable, but are collapsed by default. */
+      .hc-disclosure{margin:10px 0 12px;border:1px solid #d5e1d9;border-radius:8px;background:#fff;min-width:0}
+      .hc-disclosure summary{cursor:pointer;padding:10px 12px;font-weight:600;font-size:14px;color:#176b43;line-height:1.4;overflow-wrap:break-word}
+      .hc-disclosure summary:focus-visible{outline:2px solid #176b43;outline-offset:2px;border-radius:6px}
+      .hc-disclosure[open] summary{border-bottom:1px solid #e3e8e5}
+      .hc-disclosure>.hc-grid,.hc-disclosure>.hc-details{padding:12px;margin:0}
+      .hc-save-message{margin:8px 0;overflow-wrap:anywhere}
+      .hc-save-message:empty{display:none}
+      .hc-editor-heading-actions .hc-btn{white-space:normal}
       /* Directory list only: give addresses and phone numbers predictable space. */
       .hc-company-list{width:100%;min-width:0;container-name:hc-register-list;container-type:inline-size}
       .hc-company-table{width:100%;table-layout:fixed;font-size:14px}
@@ -268,7 +283,7 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
       await load();render();message(c.active?"Company archived.":"Company restored.");
     }catch(e){message(e.message||"Could not update company.",true);}finally{busy=false;}
   }
-  const heading=(title)=>`<div class="hc-toolbar"><h2 id="hc-title">${esc(title)}</h2><button type="button" class="hc-btn" data-close>Close</button></div>`;
+  const heading=(title,editing=false)=>`<div class="hc-toolbar"><h2 id="hc-title">${esc(title)}</h2>${editing?'<div class="hc-actions hc-editor-heading-actions"><button class="hc-btn primary" type="submit" data-save-company>Save company details</button><button type="button" class="hc-btn" data-close>Close</button></div>':'<button type="button" class="hc-btn" data-close>Close</button>'}</div>`;
   function bindClose(){dialog.querySelectorAll("[data-close]").forEach(b=>b.onclick=closeDialog);}
 
   function openImport(){
@@ -348,13 +363,15 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
   }
   function drawView(c,contacts){
     const detail=(name,html,wide=false)=>html?`<div class="${wide?"hc-wide":""}"><strong>${esc(name)}</strong>${html}</div>`:"";
+    const viewExtras=(label,html)=>disclosure(label,html?`<div class="hc-details">${html}</div>`:"");
     const contactCards=items=>{
       const ordered=sortedDropdown(items||[],x=>x.department+" "+(x.contact_name||""));
-      return ordered.length?ordered.map(x=>`<div class="hc-contact"><h4>${esc(x.department)}</h4><div class="hc-details">${detail("Contact",esc(x.contact_name))}${detail("Position / role",esc(x.job_title))}${detail("Telephone",phoneLink(x.telephone))}${detail("Mobile",phoneLink(x.mobile))}${detail("Email",emailLink(x.email),true)}${detail("Notes",esc(x.notes),true)}</div></div>`).join(""):'<p class="hc-note">No contacts recorded.</p>';
+      return ordered.length?ordered.map(x=>`<div class="hc-contact"><h4>${esc(x.department)}</h4><div class="hc-details">${detail("Contact",esc(x.contact_name))}${detail("Position / role",esc(x.job_title))}${detail("Telephone",phoneLink(x.telephone))}${detail("Mobile",phoneLink(x.mobile))}${detail("Email",emailLink(x.email),true)}</div>${viewExtras("Notes",detail("Notes",esc(x.notes),true))}</div>`).join(""):'<p class="hc-note">No contacts recorded.</p>';
     };
     const depots=Array.isArray(c.depots)?c.depots:[];
     dialog.innerHTML=heading(c.company_name)+`<p class="hc-note">${c.active?"Active company":"Archived company"}</p>
-      <div class="hc-details">${detail("Company type",esc(companyTypeLabel(c)),true)}${detail("Address",lines([c.address_line_1,c.address_line_2,c.address_line_3,c.town,c.county,c.postcode]),true)}${detail("what3words",what3wordsLink(c.what3words),true)}${detail("Main telephone",phoneLink(c.telephone))}${detail("General email",emailLink(c.email))}${detail("Website",websiteLink(c.website),true)}${detail("Equipment / services keywords",esc(c.keywords),true)}${detail("Notes",esc(c.notes),true)}</div>
+      <div class="hc-details">${detail("Company type",esc(companyTypeLabel(c)),true)}${detail("Address",lines([c.address_line_1,c.address_line_2,c.address_line_3,c.town,c.county,c.postcode]),true)}${detail("what3words",what3wordsLink(c.what3words),true)}${detail("Main telephone",phoneLink(c.telephone))}${detail("General email",emailLink(c.email))}${detail("Website",websiteLink(c.website),true)}</div>
+      ${viewExtras("Keywords / notes",detail("Equipment / services keywords",esc(c.keywords),true)+detail("Notes",esc(c.notes),true))}
       <h3>Departmental contacts</h3>${contactCards(contacts)}
       <h3 style="margin-top:18px">Additional depots / branches (${depots.length.toLocaleString("en-GB")})</h3>
       ${depots.length?`<label class="hc-search">Find depot / branch<input type="search" data-view-depot-search placeholder="Depot name, town or postcode"></label>${depotPager}<div data-view-depots></div>`:'<p class="hc-note">No additional depots recorded.</p>'}
@@ -366,7 +383,7 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
       const renderPage=()=>{
         page=Math.max(0,Math.min(page,depotPageCount(filtered.length)-1));
         setDepotPager(dialog,filtered.length,page);
-        list.innerHTML=filtered.slice(page*DEPOT_PAGE_SIZE,(page+1)*DEPOT_PAGE_SIZE).map(d=>`<section class="hc-depot"><h4>${esc(d.depot_name)}</h4><div class="hc-details">${detail("Address",lines([d.address_line_1,d.address_line_2,d.address_line_3,d.town,d.county,d.postcode]),true)}${detail("what3words",what3wordsLink(d.what3words),true)}${detail("Depot telephone",phoneLink(d.telephone))}${detail("Depot email",emailLink(d.email))}${detail("Notes",esc(d.notes),true)}</div><h4>Depot contacts</h4>${contactCards(d.contacts)}</section>`).join("")||'<p class="hc-note">No depots match your search.</p>';
+        list.innerHTML=filtered.slice(page*DEPOT_PAGE_SIZE,(page+1)*DEPOT_PAGE_SIZE).map(d=>`<section class="hc-depot"><h4>${esc(d.depot_name)}</h4><div class="hc-details">${detail("Address",lines([d.address_line_1,d.address_line_2,d.address_line_3,d.town,d.county,d.postcode]),true)}${detail("what3words",what3wordsLink(d.what3words),true)}${detail("Depot telephone",phoneLink(d.telephone))}${detail("Depot email",emailLink(d.email))}</div>${viewExtras("Notes",detail("Notes",esc(d.notes),true))}<h4>Depot contacts</h4>${contactCards(d.contacts)}</section>`).join("")||'<p class="hc-note">No depots match your search.</p>';
       };
       bindDepotPager(dialog,n=>{page=n;renderPage()},()=>page);
       dialog.querySelector("[data-view-depot-search]").oninput=e=>{
@@ -378,9 +395,11 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
     }
   }
   function drawEdit(c,contacts){
-    dialog.innerHTML=heading(c?"Edit company":"Add company")+`<form data-company-form><div class="hc-grid" style="margin:16px 0">${fieldsHtml(companyFields,c?{...c,company_type:companyType(c)}:{})}</div><h3>Departmental contacts</h3><div data-contacts></div><button type="button" class="hc-btn primary" data-add-contact>+ Add departmental contact</button><h3 style="margin-top:18px">Additional depots / branches</h3>${depotPager}<div data-depots></div><button type="button" class="hc-btn primary" data-add-depot>+ Add depot / branch</button><p class="hc-status" data-save-status role="status" aria-live="polite"></p><div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Cancel</button><button class="hc-btn primary" type="submit">Save company details</button></div></form>`;
+    dialog.innerHTML=`<form data-company-form>${heading(c?"Edit company":"Add company",true)}<p class="hc-status hc-save-message" data-save-status role="status" aria-live="polite"></p><div style="margin:16px 0">${editFieldsHtml(companyFields,c?{...c,company_type:companyType(c)}:{})}</div><h3>Departmental contacts</h3><div data-contacts></div><button type="button" class="hc-btn primary" data-add-contact>+ Add departmental contact</button><h3 style="margin-top:18px">Additional depots / branches</h3>${depotPager}<div data-depots></div><button type="button" class="hc-btn primary" data-add-depot>+ Add depot / branch</button><p class="hc-status hc-save-message" data-save-status></p><div class="hc-actions hc-footer"><button type="button" class="hc-btn" data-close>Cancel</button><button class="hc-btn primary" type="submit" data-save-company>Save company details</button></div></form>`;
     bindClose();
     const form=dialog.querySelector("form"),host=form.querySelector("[data-contacts]"),depotHost=form.querySelector("[data-depots]");
+    const saveMessage=(msg,error=false)=>form.querySelectorAll("[data-save-status]").forEach(el=>message(msg,error,el));
+    const setSaveBusy=state=>form.querySelectorAll("[data-save-company]").forEach(button=>button.disabled=state);
     bindLocationLinks(form);
     const draftFields=(fields,data)=>Object.fromEntries(fields.map(([name])=>[name,String(data?.[name]??"").trim()]));
     const depotDrafts=(Array.isArray(c?.depots)?c.depots:[]).map(d=>({...draftFields(depotFields,d),contacts:(Array.isArray(d.contacts)?d.contacts:[]).map(x=>draftFields(contactFields,x))}));
@@ -395,13 +414,13 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
       [...depotHost.children].forEach((section,i)=>{depotDrafts[depotPage*DEPOT_PAGE_SIZE+i]=readDepot(section);});
     }
     function addContact(contact={},target=host,prefix="contact_",limit=100,existing=false){
-      if(!existing&&target.children.length>=limit)return message("Maximum "+limit+" contacts for this location.",true,form.querySelector("[data-save-status]"));
-      const section=document.createElement("section");section.className="hc-contact";section.innerHTML=`<div class="hc-toolbar"><h4>Contact</h4><button class="hc-btn danger" type="button" data-remove>Remove contact</button></div><div class="hc-grid">${fieldsHtml(contactFields,contact,prefix)}</div>`;target.appendChild(section);
+      if(!existing&&target.children.length>=limit)return saveMessage("Maximum "+limit+" contacts for this location.",true);
+      const section=document.createElement("section");section.className="hc-contact";section.innerHTML=`<div class="hc-toolbar"><h4>Contact</h4><button class="hc-btn danger" type="button" data-remove>Remove contact</button></div>${editFieldsHtml(contactFields,contact,prefix)}`;target.appendChild(section);
       section.querySelector("[data-remove]").onclick=()=>{if(!busy&&confirm("Remove this contact from the company? Changes take effect when saved."))section.remove();};
     }
     function mountDepot(depot,index){
       const section=document.createElement("section");section.className="hc-depot";
-      section.innerHTML=`<div class="hc-toolbar"><h4>Depot / branch</h4><button type="button" class="hc-btn danger" data-remove-depot>Remove depot</button></div><div class="hc-grid">${fieldsHtml(depotFields,depot,"depot_")}</div><h4 style="margin-top:14px">Depot contacts</h4><div data-depot-contacts></div><button type="button" class="hc-btn primary" data-add-depot-contact>+ Add depot contact</button>`;
+      section.innerHTML=`<div class="hc-toolbar"><h4>Depot / branch</h4><button type="button" class="hc-btn danger" data-remove-depot>Remove depot</button></div>${editFieldsHtml(depotFields,depot,"depot_")}<h4 style="margin-top:14px">Depot contacts</h4><div data-depot-contacts></div><button type="button" class="hc-btn primary" data-add-depot-contact>+ Add depot contact</button>`;
       depotHost.appendChild(section);bindLocationLinks(section,"depot_");
       const contactHost=section.querySelector("[data-depot-contacts]");
       (Array.isArray(depot.contacts)?depot.contacts:[]).forEach(x=>addContact(x,contactHost,"depot_contact_",25,true));
@@ -428,7 +447,7 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
     form.querySelector("[data-add-depot]").onclick=()=>{
       if(busy)return;
       persistDepotPage();
-      if(depotDrafts.length>=MAX_DEPOTS_PER_COMPANY)return message("Maximum "+MAX_DEPOTS_PER_COMPANY+" depots per company.",true,form.querySelector("[data-save-status]"));
+      if(depotDrafts.length>=MAX_DEPOTS_PER_COMPANY)return saveMessage("Maximum "+MAX_DEPOTS_PER_COMPANY+" depots per company.",true);
       depotDrafts.push({contacts:[]});depotPage=depotPageCount(depotDrafts.length)-1;renderDepotPage();
     };
     contacts.forEach(x=>addContact(x,host,"contact_",100,true));form.querySelector("[data-add-contact]").onclick=()=>{if(!busy)addContact();};
@@ -439,22 +458,21 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
       // Include all loaded and edited depots, even when only one page is mounted.
       company.depots=depotDrafts.map(d=>({...d,contacts:d.contacts.map(x=>({...x}))}));
       if(c?.updated_at)company.expected_updated_at=c.updated_at;
-      const st=form.querySelector("[data-save-status]"),submit=form.querySelector("[type=submit]");
-      if(company.what3words&&!validWhat3words(company.what3words))return message("Enter what3words as three words separated by full stops.",true,st);
+      if(company.what3words&&!validWhat3words(company.what3words))return saveMessage("Enter what3words as three words separated by full stops.",true);
       company.what3words=normalizeWhat3words(company.what3words);
-      if(company.depots.length>MAX_DEPOTS_PER_COMPANY)return message("Maximum "+MAX_DEPOTS_PER_COMPANY+" depots per company. No changes have been saved.",true,st);
+      if(company.depots.length>MAX_DEPOTS_PER_COMPANY)return saveMessage("Maximum "+MAX_DEPOTS_PER_COMPANY+" depots per company. No changes have been saved.",true);
       const emailInput=document.createElement("input");emailInput.type="email";
       const validEmail=value=>{emailInput.value=value||"";return emailInput.checkValidity();};
       const invalidDepot=company.depots.findIndex(d=>!String(d.depot_name||"").trim()||d.contacts.some(x=>!String(x.department||"").trim()||!validEmail(x.email))||d.what3words&&!validWhat3words(d.what3words)||!validEmail(d.email));
       if(invalidDepot>=0){
         depotPage=Math.floor(invalidDepot/DEPOT_PAGE_SIZE);renderDepotPage();
-        return message("Check depot "+(invalidDepot+1)+": enter a name and department for each contact, and valid email/what3words details if supplied.",true,st);
+        return saveMessage("Check depot "+(invalidDepot+1)+": enter a name and department for each contact, and valid email/what3words details if supplied.",true);
       }
       company.depots.forEach(d=>{d.what3words=normalizeWhat3words(d.what3words);});
-      if(jsonbBytes(company.depots)>MAX_DEPOT_BYTES)return message("Depot details exceed 3.5 MB. Shorten excessive notes before saving. No changes have been saved.",true,st);
-      if(!companyTypes.some(([value])=>value===company.company_type))return message("Choose a company type.",true,st);
-      if(!company.company_name||allContacts.some(x=>!x.department))return message("Enter a company name and a department for each contact.",true,st);
-      busy=true;submit.disabled=true;message("Saving company…",false,st);
+      if(jsonbBytes(company.depots)>MAX_DEPOT_BYTES)return saveMessage("Depot details exceed 3.5 MB. Shorten excessive notes before saving. No changes have been saved.",true);
+      if(!companyTypes.some(([value])=>value===company.company_type))return saveMessage("Choose a company type.",true);
+      if(!company.company_name||allContacts.some(x=>!x.department))return saveMessage("Enter a company name and a department for each contact.",true);
+      busy=true;setSaveBusy(true);saveMessage("Saving company…");
       try{
         const {error}=await supabase.rpc("dgs_save_hire_company_v83",{p_id:c?.id||null,p_company:company,p_contacts:allContacts});
         if(error)throw error;
@@ -463,8 +481,8 @@ export function mountHireCompanyRegister(target, {supabase,profile,onBack}={}) {
         await load();render();message("Company saved.");
       }catch(e){
         const msg=e.code==="23505"?"A company with that name already exists. Check both active and archived companies.":e.message||"Could not save company.";
-        if(dialog.open)message(msg,true,st);else message(msg,true);
-      }finally{busy=false;submit.disabled=false;}
+        if(dialog.open)saveMessage(msg,true);else message(msg,true);
+      }finally{busy=false;setSaveBusy(false);}
     };
   }
   updateDistanceControls();loadSites();
