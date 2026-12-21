@@ -6,7 +6,7 @@ import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=8
 import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.34";
 import { mountSiteRegister } from "./modules/site-register.js";
 import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js";
-import { mountExcavationInspections, readExcavationTasks, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.35";
+import { mountExcavationInspections, readExcavationTasks, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.36.1";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 
 // DGS V82 visual theme: consistent DGS green controls and deep-green app canvas.
