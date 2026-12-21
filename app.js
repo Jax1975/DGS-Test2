@@ -3,7 +3,7 @@ import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js";
 import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=83.27";
-import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.32";
+import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.33";
 import { mountSiteRegister } from "./modules/site-register.js";
 import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
