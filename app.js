@@ -89,6 +89,36 @@ import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdow
       .sidebar .sidebar-modules .nav-item { width:auto; flex:0 0 auto; white-space:nowrap; }
     }
     .btn.secondary, .btn.return { background:#fff !important; color:#17452f !important; border-color:#b9c9bf !important; }
+    /* Consistent visible outlines for neutral action buttons, including dialogs
+       mounted outside #app. Keep the green/red and selected variants intact. */
+    :root { --dgs-button-outline:#74897c; }
+    :root body .btn:not(.primary,.active,.danger),
+    :root body button.text-button,
+    :root body .pc-button.pc-secondary,
+    :root body .wsi-btn.secondary,
+    :root body .hc-btn:not(.primary,.danger,[aria-pressed="true"]),
+    :root body .sr-btn:not(.primary,.danger,[data-tab="archived"],[data-site-action="archive"]),
+    :root body .pr-btn:not(.primary,.edit-btn,.restore-btn,.archive-btn),
+    :root body .pr-tab:not([aria-selected="true"]),
+    :root body .pd-btn:not(.primary),
+    :root body button[data-photo-prev],
+    :root body button[data-photo-next] {
+      border:1px solid var(--dgs-button-outline) !important;
+    }
+    :root body button.text-button {
+      border-radius:8px; padding:8px 13px;
+    }
+    /* Unselected sidebar module buttons have no fill on the green canvas. */
+    :root body .sidebar .nav-item:not(.selected,.dashboard-nav) {
+      border:1px solid #648a75 !important;
+    }
+    /* Keep keyboard focus easy to identify on both white and coloured buttons. */
+    :root body :is(button,.btn,[role="button"]):focus-visible {
+      outline:2px solid #176b43; outline-offset:2px;
+    }
+    :root body .sidebar .nav-item:focus-visible {
+      outline-color:#c4ebd0;
+    }
     .dashboard-task-group { margin:0 0 18px; }
     .dashboard-task-group h3 { margin:0 0 7px; padding:8px 0 6px; font-size:14px; font-weight:700; border-bottom:1px solid #d5e1d9; }
     .dashboard-task-group .task-row { margin-top:2px; }
