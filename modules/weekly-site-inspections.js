@@ -36,6 +36,11 @@ const weekStart = due => {const d=new Date(due+"T00:00:00Z");d.setUTCDate(d.getU
 const safeImage = (v,kind) => typeof v==="string" && (kind==="png"? /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/:/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/).test(v) && v.length <= (kind==="png"?200000:500000);
 const MAX_PHOTOS=6,MAX_ITEM_PHOTOS=3,MAX_TOTAL_PHOTOS=24,MAX_PHOTO_CHARS=8000000,MAX_NEW_PHOTO_CHARS=300000;
 const photosFor=a=>Array.isArray(a?.photos)?a.photos.filter(p=>safeImage(p,"jpeg")):[];
+// Both controls feed the same question (or the additional-evidence group).
+const photoPickers=key=>{
+  const context=key===0?"additional inspection evidence":`question ${key}`;
+  return `<div class="wsi-photo-actions"><label class="wsi-photo-picker">Take photo<input type="file" accept="image/*" capture="environment" data-photo-input="${key}" aria-label="Take photo for ${context}"></label><label class="wsi-photo-picker">Choose photos<input type="file" accept="image/*" multiple data-photo-input="${key}" aria-label="Choose photos for ${context}"></label></div>`;
+};
 const daysBefore=(date,days)=>{const d=new Date(date+"T00:00:00Z");d.setUTCDate(d.getUTCDate()-days);return d.toISOString().slice(0,10);};
 // At UTC midnight the UK local hour is 00 in GMT or 01 in BST.
 const ukMidnight=date=>{
@@ -293,8 +298,8 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
       <div class="wsi-grid"><div class="wsi-field wsi-full">Site / project<span>${esc(task.site_name)}</span></div><label class="wsi-field">Inspection date<input type="date" name="inspection_date" min="${weekStart(task.due_date)}" max="${ukToday()}" value="${ukToday()}" required></label><label class="wsi-field">Inspector<span>${esc(profile.full_name||profile.email)}</span></label></div>
       <h3 style="margin-top:18px">Inspection checklist</h3><p class="wsi-note">Answer every item. Red fields must be completed. Only a No response requires a comment; N/A and Yes do not. You may attach up to three photos per question and six additional photos, with a maximum of 24 per inspection.</p>
       ${WEEKLY_SITE_CHECKS.map((question,i)=>`<fieldset class="wsi-check wsi-missing" data-item="${i+1}"><legend>${i+1}. ${esc(question)}</legend>${i===13?'<p class="wsi-note">Select No if the risk assessment is no longer relevant or new risks are not covered.</p>':""}<div class="wsi-options">${["Yes","No","N/A"].map(value=>`<label class="wsi-option ${value==="No"?"no":value==="N/A"?"na":""}"><input type="radio" name="q${i+1}" value="${value}" required> ${value}</label>`).join("")}</div><label class="wsi-field"><span data-comment-label="${i+1}">Comment (optional)</span><textarea rows="2" name="c${i+1}" maxlength="2000" placeholder="Add observations or actions"></textarea></label>
-      <label class="wsi-field wsi-photo-field">Question photographs (optional, up to 3)<input type="file" accept="image/*" multiple data-photo-input="${i+1}"></label><p class="wsi-note" data-photo-status="${i+1}" role="status"></p><div class="wsi-photos" data-photo-list="${i+1}"></div></fieldset>`).join("")}
-      <div class="wsi-grid" style="margin-top:18px"><label class="wsi-field wsi-full">Comments / New risks identified<textarea name="comments" maxlength="4000" rows="4"></textarea></label><label class="wsi-field wsi-full">Additional comments<textarea name="additional_comments" maxlength="4000" rows="3"></textarea></label><label class="wsi-field wsi-full">Additional photographs (optional, up to 6)<input type="file" accept="image/*" multiple data-photo-input="0"></label></div>
+      ${photoPickers(i+1)}<p class="wsi-note" data-photo-status="${i+1}" role="status"></p><div class="wsi-photos" data-photo-list="${i+1}"></div></fieldset>`).join("")}
+      <div class="wsi-grid" style="margin-top:18px"><label class="wsi-field wsi-full">Comments / New risks identified<textarea name="comments" maxlength="4000" rows="4"></textarea></label><label class="wsi-field wsi-full">Additional comments<textarea name="additional_comments" maxlength="4000" rows="3"></textarea></label><div class="wsi-field wsi-full">Additional photographs (optional, up to 6)${photoPickers(0)}</div></div>
       <p class="wsi-note" data-photo-status="0" role="status"></p><div class="wsi-photos" data-photo-list="0"></div><p class="wsi-note" data-photo-total role="status"></p>
       <section class="wsi-action-summary" aria-label="Corrective action summary"><h3>Corrective action summary</h3>
       <p class="wsi-note" data-no-count role="status">No No responses recorded.</p>
@@ -312,7 +317,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
     const form=content.querySelector("form"),err=form.querySelector("[data-error]"),button=form.querySelector("[data-submit]");
     const photos=[],questionPhotos=WEEKLY_SITE_CHECKS.map(()=>[]);
     const groups=[{key:0,photos,limit:MAX_PHOTOS},...questionPhotos.map((photos,i)=>({key:i+1,photos,limit:MAX_ITEM_PHOTOS}))].map(g=>({...g,
-      input:form.querySelector(`[data-photo-input="${g.key}"]`),list:form.querySelector(`[data-photo-list="${g.key}"]`),status:form.querySelector(`[data-photo-status="${g.key}"]`)
+      inputs:[...form.querySelectorAll(`[data-photo-input="${g.key}"]`)],list:form.querySelector(`[data-photo-list="${g.key}"]`),status:form.querySelector(`[data-photo-status="${g.key}"]`)
     }));
     let processingPhotos=false;
     const totalCount=()=>groups.reduce((n,g)=>n+g.photos.length,0);
@@ -391,14 +396,14 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
       for(const g of groups){
         g.list.innerHTML=g.photos.map((src,i)=>`<figure><img src="${esc(src)}" alt="Photo ${i+1}"><figcaption>Photo ${i+1} <button type="button" class="wsi-btn danger" data-remove-photo="${i}" style="padding:4px 7px;font-size:12px" ${saving||processingPhotos?"disabled":""}>Remove</button></figcaption></figure>`).join("");
         g.list.querySelectorAll("[data-remove-photo]").forEach(b=>b.onclick=()=>{if(!saving&&!processingPhotos){g.photos.splice(Number(b.dataset.removePhoto),1);dirty=true;drawPhotos();}});
-        g.input.disabled=saving||processingPhotos||g.photos.length>=g.limit||count>=MAX_TOTAL_PHOTOS;
+        for(const input of g.inputs)input.disabled=saving||processingPhotos||g.photos.length>=g.limit||count>=MAX_TOTAL_PHOTOS;
         g.status.textContent=g.photos.length?`${g.photos.length} photograph(s) attached.`:"";
       }
       form.querySelector("[data-photo-total]").textContent=`${count} of ${MAX_TOTAL_PHOTOS} photographs attached in total.`;
       button.disabled=saving||processingPhotos;
     };
-    for(const g of groups)g.input.onchange=async()=>{
-      const files=[...g.input.files];g.input.value="";
+    for(const g of groups)for(const input of g.inputs)input.onchange=async()=>{
+      const files=[...input.files];input.value="";
       if(saving||processingPhotos||!files.length)return;
       processingPhotos=true;drawPhotos();g.status.textContent="Preparing photographs…";
       const errors=[],available=Math.min(g.limit-g.photos.length,MAX_TOTAL_PHOTOS-totalCount());
