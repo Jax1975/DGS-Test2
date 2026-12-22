@@ -1,5 +1,5 @@
 import { sortedDropdown } from "../dropdown-sort.js";
-import { openPlantEquipmentDetails, filterPlantAssets } from "./plant-equipment-details.js?v=83.52";
+import { openPlantEquipmentDetails, filterPlantAssets } from "./plant-equipment-details.js?v=83.53";
 
 /** DGS Plant Register - asset management with searchable filters. */
 export function mountPlantRegister(target, { supabase, profile, canManageDgs = false, onBack } = {}) {
@@ -146,7 +146,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
         const a=assets.find(x=>x.id===b.dataset.plantDetails);
         if(!a||!canViewArchived)return;
         equipmentModal?.close?.();
-        equipmentModal=openPlantEquipmentDetails(root,{supabase,asset:a,editable:canEditAsset(a),companies,siteName:siteById.get(a.site_id)});
+        equipmentModal=openPlantEquipmentDetails(root,{supabase,asset:a,editable:canEditAsset(a),companies,siteName:siteById.get(a.site_id),copyTargets:assets.filter(t=>t.id!==a.id&&t.active!==false&&canEditAsset(t)&&t.plant_type===a.plant_type).map(t=>({...t,siteName:siteById.get(t.site_id)||"Unassigned"}))});
       });
       panel.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{const a=assets.find(x=>x.id===b.dataset.edit);if(a)openEdit(a);});
       panel.querySelectorAll("[data-archive]").forEach(b=>b.onclick=()=>{const a=assets.find(x=>x.id===b.dataset.archive);if(a)setArchived(a,a.active===false);});

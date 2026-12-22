@@ -1,4 +1,5 @@
-// DGS V83.52 — supplemental equipment records and private file library.
+import { openPlantEquipmentCopy } from "./plant-equipment-copy.js?v=83.53";
+// DGS V83.53 — supplemental equipment records and private file library.
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const trim=v=>String(v??"").trim();
 export const DOCUMENT_CATEGORIES=["Lifting chart","Manual","LOLER certificate","PUWER certificate","Service / maintenance","Other"];
@@ -85,7 +86,7 @@ const styles=`
 .ped-btn.primary{background:#168447;color:white;border-color:#168447}.ped-btn.danger{background:#fde9e7;color:#9d2c24;border-color:#edc2bd}.ped-btn:disabled{cursor:wait;opacity:.6}.ped-error{color:#9d2c24;font-weight:600}.ped-status{min-height:18px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.ped-table-wrap{overflow:auto}.ped-table{width:100%;border-collapse:collapse;font-size:13px}.ped-table td,.ped-table th{padding:9px 6px;text-align:left;border-bottom:1px solid #e5eae6;vertical-align:top;overflow-wrap:anywhere}.ped-table th{background:#f4f6f4}.ped-doc-name{max-width:300px;overflow-wrap:anywhere}.ped-tab[aria-pressed=true]{background:#168447;color:white;border-color:#168447}.ped-savebar{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:6px 0}
 @media(max-width:600px){.ped-grid{grid-template-columns:1fr}.ped-dialog{padding:12px}.ped-section{padding:11px}.ped-table td,.ped-table th{padding:7px 5px}.ped-document-actions{display:flex;flex-wrap:wrap;gap:4px}.ped-doc-name{max-width:160px}}
 `;
-export function openPlantEquipmentDetails(root,{supabase,asset,editable,companies=[],siteName=""}){
+export function openPlantEquipmentDetails(root,{supabase,asset,editable,companies=[],siteName="",copyTargets=[]}){
  const dialog=document.createElement("dialog");
  dialog.className="ped-dialog";dialog.setAttribute("aria-label","Plant equipment details");
  const generalInfo=[
@@ -103,13 +104,13 @@ export function openPlantEquipmentDetails(root,{supabase,asset,editable,companie
  <section class="ped-section ped-general" aria-label="General plant information"><h3>General plant information</h3><dl class="ped-general-grid">${generalInfo.map(([label,value])=>`<div${label==="Current site"?' class="ped-general-site"':""}><dt>${esc(label)}</dt><dd>${esc(trim(value)||"—")}</dd></div>`).join("")}</dl></section>
  <div data-body><p>Loading plant details and documents…</p></div>`;
  root.append(dialog);
- let closed=false,busy=false,dirty=false,revision=0,docRows=[],archived=false;
+ let closed=false,busy=false,dirty=false,revision=0,docRows=[],archived=false,copyModal=null;
  const live=()=>!closed&&dialog.isConnected&&dialog.open;
  const body=dialog.querySelector("[data-body]");
  function close(force=false){
   if(closed)return;
   if(!force&&(busy||dirty&&!window.confirm("Close without saving your equipment details? Uploaded documents are saved separately.")))return;
-  closed=true;dialog.close();dialog.remove();
+  closed=true;copyModal?.close?.();dialog.close();dialog.remove();
  }
  dialog.querySelector("[data-close]").onclick=()=>close();
  dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
@@ -153,12 +154,13 @@ export function openPlantEquipmentDetails(root,{supabase,asset,editable,companie
  }
  function drawDetails(rawData){
   const data=normalizePlantEquipmentDetails(rawData);
+  let savedDetails=rawData;
   const legacyMarkup=data.legacy_links.length===2?`<details class="ped-legacy"><summary>Previous separate Dropbox links (retained for reference)</summary><p class="ped-muted">Choose or paste your shared LOLER / PUWER folder URL above. Both previous links are retained.</p>${data.legacy_links.filter(x=>validDropboxUrl(x.url)).map(x=>`<p><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.label)}</a></p>`).join("")}</details>`:"";
   function section(group,title,addLabel,emptyLabel,extra=""){
    const rows=(data[group]||[]).filter(r=>editable||group!=="additional_info"||trim(r.value));
    return `<details class="ped-section ped-collapse" data-section="${group}"><summary><span>${esc(title)}</span><span class="ped-count" data-count>${rows.length} ${rows.length===1?"entry":"entries"}</span></summary><div class="ped-collapse-body">${editable?`<div class="ped-actions"><button type="button" class="ped-btn primary" data-add="${group}">${esc(addLabel)}</button></div>`:""}${extra}<div data-list="${group}">${rows.map(r=>rowMarkup(group,r)).join("")||`<p class="ped-muted" data-empty>${esc(emptyLabel)}</p>`}</div></div></details>`;
   }
-  body.innerHTML=`<form data-equipment-form><details class="ped-section ped-collapse" data-section="service"><summary><span>Service specifications</span></summary><div class="ped-collapse-body"><p class="ped-muted">Record the manufacturer's specification for this asset.</p><div class="ped-grid">${SCALARS.slice(0,3).map(([k,l,m])=>field(k,l,m,data[k])).join("")}${field("maintenance_notes","Additional maintenance / equipment notes",2000,data.notes,{type:"textarea",full:true})}</div></div></details>
+  body.innerHTML=`<div class="ped-head"><button type="button" class="ped-btn" data-copy-equipment>Copy equipment information</button><span class="ped-status" data-copy-status role="status"></span></div><form data-equipment-form><details class="ped-section ped-collapse" data-section="service"><summary><span>Service specifications</span></summary><div class="ped-collapse-body"><p class="ped-muted">Record the manufacturer's specification for this asset.</p><div class="ped-grid">${SCALARS.slice(0,3).map(([k,l,m])=>field(k,l,m,data[k])).join("")}${field("maintenance_notes","Additional maintenance / equipment notes",2000,data.notes,{type:"textarea",full:true})}</div></div></details>
   ${section("wear_parts","Wear parts and suppliers","+ Add wear part","No wear parts recorded.",`<datalist id="ped-suppliers">${companies.filter(c=>c.active&&(c.company_type==="supply"||c.company_type==="both")).map(c=>`<option value="${esc(c.company_name)}"></option>`).join("")}</datalist>`)}
   ${section("ancillaries","Ancillary items","+ Add ancillary item","No ancillary items recorded.")}
   ${section("additional_info","Additional information","+ Add information","No additional information recorded.")}
@@ -167,6 +169,11 @@ export function openPlantEquipmentDetails(root,{supabase,asset,editable,companie
   <section class="ped-section"><div class="ped-head"><h3>Equipment documents</h3><div class="ped-actions"><button type="button" data-doc-tab="active" class="ped-btn ped-tab">Current documents</button><button type="button" data-doc-tab="archived" class="ped-btn ped-tab">Archived documents</button></div></div>
   ${editable?`<form data-upload-form style="margin:10px 0 14px"><div class="ped-grid"><label class="ped-field">Document category<select name="category">${DOCUMENT_CATEGORIES.map(c=>`<option>${esc(c)}</option>`).join("")}</select></label><label class="ped-field">Document title<input name="title" maxlength="160" required placeholder="e.g. Lifting chart – PC290"></label><label class="ped-field ped-full">Choose file<input name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx"></label></div><p class="ped-muted">PDF, JPG, PNG, Word (.docx) or Excel (.xlsx), up to 20 MB per file. Documents save separately from the details above.</p><div class="ped-actions"><button class="ped-btn primary" type="submit">Upload document</button></div></form>`:""}<p class="ped-status" data-doc-status role="status"></p><div data-documents></div></section>`;
   const form=body.querySelector("[data-equipment-form]");
+  body.querySelector("[data-copy-equipment]").onclick=()=>{
+   if(busy)return;
+   if(dirty){status(body.querySelector("[data-copy-status]"),"Save your plant details before copying.",true);return;}
+   copyModal=openPlantEquipmentCopy(root,{supabase,asset,sourceDetails:savedDetails,sourceRevision:revision,targets:copyTargets,normalize:normalizePlantEquipmentDetails,validate:plantEquipmentPayload,onDone:message=>status(body.querySelector("[data-copy-status]"),message)});
+  };
   if(editable){
    // Native required-field validation must open any closed section before
    // the browser focuses the invalid control.
@@ -201,7 +208,7 @@ export function openPlantEquipmentDetails(root,{supabase,asset,editable,companie
      const payload=plantEquipmentPayload(raw);
      const {data:next,error}=await supabase.rpc("dgs_save_plant_equipment_details_v8349",{p_plant:asset.id,p_expected_revision:revision,p_details:payload});
      if(error)throw error;if(!Number.isInteger(next)||next!==revision+1)throw Error("The database did not confirm the saved details.");
-     revision=next;dirty=false;
+     revision=next;dirty=false;savedDetails=payload;
      if(live()){
       // Refresh saved certificate links without resetting any equipment fields.
       for(const key of ["certificates_url"]){
