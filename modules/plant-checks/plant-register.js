@@ -1,5 +1,5 @@
 import { sortedDropdown } from "../dropdown-sort.js";
-import { openPlantEquipmentDetails, filterPlantAssets } from "./plant-equipment-details.js?v=83.50";
+import { openPlantEquipmentDetails, filterPlantAssets } from "./plant-equipment-details.js?v=83.51";
 
 /** DGS Plant Register - asset management with searchable filters. */
 export function mountPlantRegister(target, { supabase, profile, canManageDgs = false, onBack } = {}) {

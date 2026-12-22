@@ -1,4 +1,4 @@
-// DGS V83.50 — supplemental equipment records and private file library.
+// DGS V83.51 — supplemental equipment records and private file library.
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const trim=v=>String(v??"").trim();
 export const DOCUMENT_CATEGORIES=["Lifting chart","Manual","LOLER certificate","PUWER certificate","Service / maintenance","Other"];
@@ -74,6 +74,9 @@ const styles=`
 .ped-dialog::backdrop{background:#0b211ac2}.ped-dialog h2,.ped-dialog h3,.ped-dialog h4{margin:0 0 9px}.ped-dialog h2{font-size:21px}.ped-dialog h3{font-size:17px}.ped-dialog h4{font-size:14px}
 .ped-head,.ped-actions{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}.ped-actions{justify-content:flex-end}
 .ped-section{border:1px solid #d5e1d9;background:white;border-radius:10px;padding:14px;margin:12px 0}
+.ped-general{background:#f4f7f5}.ped-general-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin:12px 0 0}.ped-general-grid>div{min-width:0}.ped-general-grid dt{color:#53665b;font-size:12px;font-weight:600;margin:0 0 4px}.ped-general-grid dd{margin:0;font-size:14px;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}.ped-general-grid .ped-general-site{grid-column:span 2}
+@media(max-width:650px){.ped-general-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ped-general-grid .ped-general-site{grid-column:1/-1}}@media(max-width:360px){.ped-general-grid{grid-template-columns:1fr}}
+
 .ped-collapse{padding:0;overflow:hidden}.ped-collapse>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;padding:14px;font-size:16px;font-weight:700;background:#f4f7f5;color:#17452f}.ped-collapse>summary::-webkit-details-marker{display:none}.ped-collapse>summary::before{content:"▶";font-size:12px;flex:none}.ped-collapse[open]>summary::before{content:"▼"}.ped-collapse[open]>summary{border-bottom:1px solid #d5e1d9}.ped-collapse>summary:focus-visible{outline:2px solid #168447;outline-offset:-3px}.ped-count{margin-left:auto;color:#52665a;font-size:12px;font-weight:500;white-space:nowrap}.ped-collapse-body{padding:13px}.ped-collapse-body>.ped-actions{margin-bottom:8px}.ped-info-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(160px,1.5fr) auto;gap:8px;align-items:end;margin:9px 0}.ped-info-row .ped-btn{align-self:end}.ped-legacy{margin-top:9px;color:#53665b;font-size:13px}.ped-legacy a{color:#176b43;overflow-wrap:anywhere}
 @media(max-width:600px){.ped-info-row{grid-template-columns:1fr}.ped-info-row .ped-btn{justify-self:end}.ped-collapse{padding:0!important}.ped-collapse>summary{padding:12px}}.ped-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.ped-field{display:grid;gap:5px;min-width:0;font-weight:600;font-size:13px;align-content:start}.ped-full{grid-column:1/-1}
 .ped-field input,.ped-field select,.ped-field textarea{width:100%;box-sizing:border-box;padding:9px;border:1px solid #b9c9bf;border-radius:7px;font:inherit;background:white;color:#17251d;min-width:0}.ped-field textarea{resize:vertical}
@@ -84,7 +87,19 @@ const styles=`
 export function openPlantEquipmentDetails(root,{supabase,asset,editable,companies=[],siteName=""}){
  const dialog=document.createElement("dialog");
  dialog.className="ped-dialog";dialog.setAttribute("aria-label","Plant equipment details");
- dialog.innerHTML=`<style>${styles}</style><div class="ped-head"><div><h2>Plant details</h2><b>${esc(asset.fleet_number||asset.make_model)} – ${esc(asset.plant_type)}</b><p class="ped-muted">${esc(asset.make_model)} · ${esc(siteName||"Unassigned")}${asset.active===false?" · Archived plant":""}${editable?"":" · View only"}</p></div><button type="button" class="ped-btn" data-close>Close</button></div><div data-body><p>Loading plant details and documents…</p></div>`;
+ const generalInfo=[
+  ["Plant type",asset.plant_type],
+  ["Make / Model",asset.make_model],
+  ["Fleet / Hire reference",asset.fleet_number],
+  ["Serial number",asset.serial_number],
+  ["Ownership",asset.asset_type==="DGS"?"DGS-owned":asset.asset_type==="Hired"?"Hired":asset.asset_type],
+  ["Status",asset.active===false?"Archived":"Active"],
+  ["Current site",siteName||"Unassigned"]
+ ];
+ if(asset.asset_type==="Hired")generalInfo.push(["Hirer",companies.find(c=>c.id===asset.hire_company_id)?.company_name||asset.hirer]);
+ dialog.innerHTML=`<style>${styles}</style><div class="ped-head"><div><h2>Plant details</h2>${editable?"":'<p class="ped-muted">View only</p>'}</div><button type="button" class="ped-btn" data-close>Close</button></div>
+ <section class="ped-section ped-general" aria-label="General plant information"><h3>General plant information</h3><dl class="ped-general-grid">${generalInfo.map(([label,value])=>`<div${label==="Current site"?' class="ped-general-site"':""}><dt>${esc(label)}</dt><dd>${esc(trim(value)||"—")}</dd></div>`).join("")}</dl></section>
+ <div data-body><p>Loading plant details and documents…</p></div>`;
  root.append(dialog);
  let closed=false,busy=false,dirty=false,revision=0,docRows=[],archived=false;
  const live=()=>!closed&&dialog.isConnected&&dialog.open;
@@ -141,7 +156,7 @@ export function openPlantEquipmentDetails(root,{supabase,asset,editable,companie
    const rows=(data[group]||[]).filter(r=>editable||group!=="additional_info"||trim(r.value));
    return `<details class="ped-section ped-collapse" data-section="${group}"><summary><span>${esc(title)}</span><span class="ped-count" data-count>${rows.length} ${rows.length===1?"entry":"entries"}</span></summary><div class="ped-collapse-body">${editable?`<div class="ped-actions"><button type="button" class="ped-btn primary" data-add="${group}">${esc(addLabel)}</button></div>`:""}${extra}<div data-list="${group}">${rows.map(r=>rowMarkup(group,r)).join("")||`<p class="ped-muted" data-empty>${esc(emptyLabel)}</p>`}</div></div></details>`;
   }
-  body.innerHTML=`<form data-equipment-form><div class="ped-section"><h3>Service specifications</h3><p class="ped-muted">Record the manufacturer's specification for this asset.</p><div class="ped-grid">${SCALARS.slice(0,3).map(([k,l,m])=>field(k,l,m,data[k])).join("")}${field("maintenance_notes","Additional maintenance / equipment notes",2000,data.notes,{type:"textarea",full:true})}</div></div>
+  body.innerHTML=`<form data-equipment-form><details class="ped-section ped-collapse" data-section="service"><summary><span>Service specifications</span></summary><div class="ped-collapse-body"><p class="ped-muted">Record the manufacturer's specification for this asset.</p><div class="ped-grid">${SCALARS.slice(0,3).map(([k,l,m])=>field(k,l,m,data[k])).join("")}${field("maintenance_notes","Additional maintenance / equipment notes",2000,data.notes,{type:"textarea",full:true})}</div></div></details>
   ${section("wear_parts","Wear parts and suppliers","+ Add wear part","No wear parts recorded.",`<datalist id="ped-suppliers">${companies.filter(c=>c.active&&(c.company_type==="supply"||c.company_type==="both")).map(c=>`<option value="${esc(c.company_name)}"></option>`).join("")}</datalist>`)}
   ${section("ancillaries","Ancillary items","+ Add ancillary item","No ancillary items recorded.")}
   ${section("additional_info","Additional information","+ Add information","No additional information recorded.")}
