@@ -4,7 +4,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
 import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js";
 import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=83.27";
 import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.34";
-import { mountSiteRegister } from "./modules/site-register.js";
+import { mountSiteRegister } from "./modules/site-register.js?v=83.47";
 import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js?v=83.37";
 import { mountExcavationInspections, readExcavationTasks, readExcavationActions, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.44";
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
