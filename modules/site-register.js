@@ -113,11 +113,11 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
   };
   const addressKeys = ['address_line_1','address_line_2','address_line_3','town_city','county','postcode'];
   const mapLinks = details => {
-    const address = addressKeys.map(k => String(details[k] ?? '').trim()).filter(Boolean).join(', ');
     const words = String(details.what3words || '').replace(/^\/\/\//,'');
     const validWords = /^[^./\s]+\.[^./\s]+\.[^./\s]+$/u.test(words);
     const propeller = safePropellerUrl(details.propeller_url);
-    return `<div class="sr-links">${address ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${esc(encodeURIComponent(address))}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>` : ''}${validWords ? `<a href="https://what3words.com/${esc(encodeURIComponent(words))}" target="_blank" rel="noopener noreferrer">Open in what3words</a>` : ''}${propeller ? `<a href="${esc(propeller)}" target="_blank" rel="noopener noreferrer">Open in Propeller</a>` : ''}</div>`;
+    if (!validWords && !propeller) return '';
+    return `<div class="sr-links">${validWords ? `<a href="https://what3words.com/${esc(encodeURIComponent(words))}" target="_blank" rel="noopener noreferrer">Open in what3words</a>` : ''}${propeller ? `<a href="${esc(propeller)}" target="_blank" rel="noopener noreferrer">Open in Propeller</a>` : ''}</div>`;
   };
   // Draft only: no automatic sending, recipient or server email credentials.
   // Use the saved values rather than unsaved edits in the form.
@@ -138,7 +138,6 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
       ...(address.length ? address : ['Not recorded']),
       '',
       'what3words: ' + (validWords ? '///' + words : 'Not recorded'),
-      ...(address.length ? ['Google Maps: https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address.join(', '))] : []),
       ...(validWords ? ['what3words map: https://what3words.com/' + encodeURIComponent(words)] : []),
       ...(propeller ? ['Propeller project: ' + propeller] : []),
       '',
