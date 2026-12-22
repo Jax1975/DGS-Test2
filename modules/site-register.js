@@ -1,3 +1,4 @@
+import { isPlantStorage, isSiteAutomationPaused } from "./site-automation.js?v=83.48";
 /** Central DGS Site Register. Uses public.dgs_sites and its RLS policies. */
 export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
   const root = typeof target === 'string' ? document.querySelector(target) : target;
@@ -17,13 +18,13 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
       .sr-toolbar,.sr-actions{display:flex;gap:9px;align-items:center;justify-content:space-between;flex-wrap:wrap}.sr-tabs{display:flex;gap:8px;flex-wrap:wrap}
       .sr-btn{border:1px solid #cbd5e1;border-radius:8px;padding:9px 13px;background:#fff;color:#172033;font:inherit;cursor:pointer}.sr-btn.primary{background:#168447;color:#fff;border-color:#168447}.sr-btn.danger{color:#9f2020;border-color:#e6b8b8}.sr-btn[data-tab="archived"],.sr-btn[data-site-action="archive"]{background:#fde9e7;color:#9d2c24;border-color:#fde9e7}.sr-btn[data-tab="archived"][aria-pressed="true"]{box-shadow:inset 0 0 0 2px #9d2c24}.sr-btn:disabled{opacity:.55;cursor:wait}
       .sr-form{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.sr-form label{display:grid;gap:6px;flex:1;min-width:220px;font-weight:600}.sr-form input{padding:10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit}
-      .sr-table-wrap{overflow:auto}.sr-table{width:100%;border-collapse:collapse}.sr-table th,.sr-table td{text-align:left;padding:11px;border-bottom:1px solid #e5eaf0}.sr-table th{background:#f7f9fc}.sr-muted{color:#64748b;font-size:13px}.sr-status{min-height:20px;color:#526174;font-size:13px}
+      .sr-table-wrap{overflow:auto}.sr-table{width:100%;border-collapse:collapse}.sr-table th,.sr-table td{text-align:left;padding:11px;border-bottom:1px solid #e5eaf0}.sr-table th{background:#f7f9fc}.sr-pause{display:inline-flex;gap:7px;align-items:center;font-weight:600;cursor:pointer}.sr-pause input{accent-color:#168447;width:17px;height:17px;flex:none}.sr-pause input:disabled{cursor:default}.sr-paused-label{color:#795c13;background:#fff1cc;border-radius:6px;padding:3px 7px;display:inline-block;font-size:12px;margin-top:5px}.sr-muted{color:#64748b;font-size:13px}.sr-status{min-height:20px;color:#526174;font-size:13px}
       .sr-dialog{width:min(720px,calc(100% - 24px));max-height:90vh;overflow:auto;border:1px solid #cbd5e1;border-radius:12px;padding:20px;color:#172033;background:white;box-sizing:border-box}.sr-dialog::backdrop{background:#0f172a99}.sr-dialog h3{margin:16px 0 8px}.sr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.sr-grid label,.sr-wide{display:grid;gap:5px;font-weight:600;min-width:0}.sr-grid .sr-field-full{grid-column:1/-1}.sr-grid input,.sr-grid textarea,.sr-wide input,.sr-wide textarea{width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;color:#172033;background:#fff}.sr-contact{border:1px solid #dbe2ea;border-radius:8px;padding:12px;margin:10px 0}.sr-contact a,.sr-links a{color:#176b43;text-decoration:underline;overflow-wrap:anywhere}.sr-value{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400}.sr-links{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}.sr-detail-actions{display:flex;gap:6px;flex-wrap:wrap}.sr-dialog input[type=radio]{width:auto}.sr-dialog [data-primary]{display:inline-flex;align-items:center;gap:6px;margin:10px 0}
       @media(max-width:600px){.sr-grid{grid-template-columns:1fr}.sr-dialog{padding:12px}}
       @media(max-width:600px){.sr-card{padding:13px}.sr-table{font-size:13px}}
     </style>
     <section class="sr-wrap">
-      <div class="sr-toolbar"><div><h2 style="margin:0">Central Site Register</h2><p class="sr-muted" style="margin:5px 0 0">One shared site list for DGS modules. Archiving preserves site history and linked records.</p></div><button class="sr-btn" type="button" data-back>← Back</button></div>
+      <div class="sr-toolbar"><div><h2 style="margin:0">Central Site Register</h2><p class="sr-muted" style="margin:5px 0 0">Pause routine inspection reminders without archiving a site. Plant Storage sites are excluded automatically.</p></div><button class="sr-btn" type="button" data-back>← Back</button></div>
       ${canEdit ? `<section class="sr-card"><h3 style="margin-top:0">Add a new site</h3><form class="sr-form" id="sr-add-form"><label>Site / project name<input name="site_name" maxlength="160" required placeholder="Enter site or project name"></label><button class="sr-btn primary" type="submit">Add site</button></form><p class="sr-status" id="sr-add-status" role="status" aria-live="polite"></p></section>` : ''}
       <section class="sr-card"><div class="sr-toolbar"><div class="sr-tabs"><button class="sr-btn" type="button" data-tab="active">Active sites</button><button class="sr-btn danger" type="button" data-tab="archived">Archived sites</button></div><span class="sr-muted" id="sr-count"></span></div><div id="sr-list" class="sr-table-wrap" style="margin-top:12px"></div></section>
       <dialog class="sr-dialog" aria-labelledby="sr-detail-title"></dialog>
@@ -32,8 +33,8 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
   root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
   async function load() {
     const [{data: active, error: activeError}, {data: archived, error: archivedError}] = await Promise.all([
-      supabase.from('dgs_sites').select('id,site_name,created_at,updated_at').eq('active', true).order('site_name'),
-      supabase.from('dgs_sites').select('id,site_name,created_at,updated_at').eq('active', false).order('site_name')
+      supabase.from('dgs_sites').select('id,site_name,created_at,updated_at,automation_paused').eq('active', true).order('site_name'),
+      supabase.from('dgs_sites').select('id,site_name,created_at,updated_at,automation_paused').eq('active', false).order('site_name')
     ]);
     if (activeError) throw activeError;
     if (archivedError) throw archivedError;
@@ -44,9 +45,37 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
     const rows = tab === 'active' ? activeSites : archivedSites;
     root.querySelector('#sr-count').textContent = `${rows.length} ${tab} site${rows.length === 1 ? '' : 's'}`;
     const host = root.querySelector('#sr-list');
-    host.innerHTML = rows.length ? `<table class="sr-table"><thead><tr><th>Site / project</th><th>Created</th><th>Action</th></tr></thead><tbody>${rows.map(s => `<tr><td><strong>${esc(s.site_name)}</strong></td><td>${s.created_at ? new Date(s.created_at).toLocaleDateString() : '—'}</td><td><div class="sr-detail-actions"><button class="sr-btn${canEdit ? ' primary' : ''}" data-details="${esc(s.id)}">${canEdit ? 'Edit site details' : 'View site details'}</button>${canArchive ? `<button class="sr-btn ${tab === 'active' ? 'danger' : 'primary'}" data-site-action="${tab === 'active' ? 'archive' : 'restore'}" data-site-id="${esc(s.id)}">${tab === 'active' ? 'Archive' : 'Restore'}</button>` : ''}</div></td></tr>`).join('')}</tbody></table>` : `<p class="sr-muted">No ${tab} sites.</p>`;
+    host.innerHTML = rows.length ? `<table class="sr-table"><thead><tr><th>Site / project</th><th>Created</th><th>Pause automated tasks</th><th>Action</th></tr></thead><tbody>${rows.map(s => `<tr><td><strong>${esc(s.site_name)}</strong></td><td>${s.created_at ? new Date(s.created_at).toLocaleDateString() : '—'}</td><td>${pauseCell(s)}</td><td><div class="sr-detail-actions"><button class="sr-btn${canEdit ? ' primary' : ''}" data-details="${esc(s.id)}">${canEdit ? 'Edit site details' : 'View site details'}</button>${canArchive ? `<button class="sr-btn ${tab === 'active' ? 'danger' : 'primary'}" data-site-action="${tab === 'active' ? 'archive' : 'restore'}" data-site-id="${esc(s.id)}">${tab === 'active' ? 'Archive' : 'Restore'}</button>` : ''}</div></td></tr>`).join('')}</tbody></table>` : `<p class="sr-muted">No ${tab} sites.</p>`;
+    host.querySelectorAll('[data-pause-site]').forEach(c => c.onchange = () => changePause(c.dataset.pauseSite,c));
     host.querySelectorAll('[data-details]').forEach(b => b.onclick = () => openDetails(b.dataset.details));
     host.querySelectorAll('[data-site-action]').forEach(b => b.onclick = () => changeStatus(b.dataset.siteId, b.dataset.siteAction, b));
+  }
+  function pauseCell(s) {
+    const storage=isPlantStorage(s), paused=isSiteAutomationPaused(s);
+    return `<label class="sr-pause"><input type="checkbox" data-pause-site="${esc(s.id)}" aria-label="Pause automated tasks for ${esc(s.site_name)}" ${paused?'checked':''} ${!canEdit||storage||tab!=='active'?'disabled':''}> ${storage?'Automatic':paused?'Paused':'Operational'}</label>${storage?'<div class="sr-paused-label">Plant Storage</div>':paused?'<div class="sr-paused-label">Routine tasks paused</div>':''}`;
+  }
+  async function changePause(id, checkbox) {
+    const site=activeSites.find(s=>s.id===id);
+    if(!site||busy||!canEdit||isPlantStorage(site)){checkbox.checked=isSiteAutomationPaused(site);return;}
+    const next=checkbox.checked;
+    const prompt=next
+      ? `Pause routine inspection tasks for “${site.site_name}”? Confirm this site is not operational. Weekly inspections, daily excavation reminders and PUWER outstanding checks will pause from today. Existing sign-offs, corrective actions and records will remain.`
+      : `Resume routine inspection tasks for “${site.site_name}” from today? Previously missed operational dates remain outstanding; dates during the pause will not be treated as missed inspections.`;
+    if(!window.confirm(prompt)){checkbox.checked=site.automation_paused;return;}
+    busy=true;
+    const controls=[...root.querySelectorAll('[data-pause-site], [data-site-action], [data-details], [data-tab]')];
+    const disabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);
+    let saved=false;
+    try {
+      const {data,error}=await supabase.rpc('dgs_set_site_automation_pause_v83',{p_site_id:id,p_paused:next,p_expected_updated_at:site.updated_at});
+      if(error)throw error;
+      if(data!==id)throw new Error('The database did not confirm the site change.');
+      saved=true;await load();render();
+      window.dispatchEvent(new CustomEvent('dgs:sites-updated'));
+    } catch(e) {
+      if(!saved){checkbox.checked=site.automation_paused;window.alert('Could not change site pause: '+e.message);}
+      else {window.alert('Site pause saved, but the register could not refresh. Reopen the register.');root.querySelector('#sr-list').textContent='Site status saved. Reopen the Site Register to refresh.';}
+    } finally {busy=false;controls.forEach((c,i)=>{if(c.isConnected)c.disabled=disabled[i];});}
   }
   async function changeStatus(id, action, button) {
     if (busy || !canArchive) return;
@@ -171,7 +200,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
     try {
       // Fetch the site version first, then associated records, then verify the version
       // to avoid loading contact/address data from different saves.
-      const siteResult = await supabase.from('dgs_sites').select('id,site_name,updated_at,active').eq('id',id).single();
+      const siteResult = await supabase.from('dgs_sites').select('id,site_name,updated_at,active,automation_paused').eq('id',id).single();
       if (siteResult.error) throw siteResult.error;
       const site = siteResult.data;
       const [detailResult, contactResult] = await Promise.all([
@@ -188,7 +217,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
       const contacts = contactResult.data || [];
       dialog.innerHTML = `<div class="sr-toolbar"><h2 id="sr-detail-title" style="margin:0">${canEdit?'Edit site details':'View site details'}</h2><button type="button" class="sr-btn" data-close>Close</button></div>
         <form data-detail-form>
-          <p class="sr-muted">${site.active?'Active site':'Archived site'}</p>
+          <p class="sr-muted">${site.active?(isPlantStorage(site)?'Active site · Plant Storage (automatic tasks excluded)':isSiteAutomationPaused(site)?'Active site · Routine tasks paused':'Active site · Operational'):'Archived site'}</p>
           <div class="sr-wide">${field(['site_name','Site / project name',160],site.site_name,canEdit)}</div>
           <h3>Site address and location</h3><div class="sr-grid">${addressFields.map(f=>field(f,details[f[0]],canEdit)).join('')}</div>
           ${mapLinks(details)}

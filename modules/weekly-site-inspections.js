@@ -153,7 +153,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
   const writer=canCompleteWeeklySiteInspection(profile.role),reviewer=canReviewWeeklySiteInspection(profile.role);
   if(!writer&&!reviewer)throw new Error("This role cannot access supervisor inspections.");
   let destroyed=false,request=0,dirty=false,saving=false,printRoot=null,printCleanup=null;
-  let pending=[],history=[],cleared=[],sites=[],outstandingActions=[],actionError="",latestTask=initialTaskId,historyError="",historyLoading=false;
+  let pending=[],history=[],cleared=[],paused=[],sites=[],outstandingActions=[],actionError="",latestTask=initialTaskId,historyError="",historyLoading=false;
   const reviewDue=reviewer&&/^\d{4}-\d{2}-\d{2}$/.test(initialReviewDue||"")?initialReviewDue:null;
   let historyFilters=reviewDue?{from:daysBefore(reviewDue,4),to:reviewDue,site:"",basis:"due"}:{from:daysBefore(ukToday(),30),to:ukToday(),site:"",basis:"actual"};
   const selectedHistory=new Set();
@@ -177,13 +177,14 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
     }
   }
   async function loadHistory(){
-    historyError="";selectedHistory.clear();history=[];cleared=[];
+    historyError="";selectedHistory.clear();history=[];cleared=[];paused=[];
     try{
-      const [reports,clearances]=await Promise.all([
+      const [reports,clearances,pauses]=await Promise.all([
         readHistoryRows("completed",historyFilters.basis==="due"?"due_date":"inspection_date",historyFilters),
-        readHistoryRows("cleared",historyFilters.basis==="due"?"due_date":"cleared_at",historyFilters)
+        readHistoryRows("cleared",historyFilters.basis==="due"?"due_date":"cleared_at",historyFilters),
+        readHistoryRows("paused","due_date",historyFilters)
       ]);
-      history=reports;cleared=clearances;
+      history=reports;cleared=clearances;paused=pauses;
     }catch(e){historyError=e.message||"Please try again.";}
   }
   async function loadActions(){
@@ -233,7 +234,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
       <p class="wsi-error" data-history-status role="status">${esc(historyError)}</p>
       <div data-history-list></div>
       <h3 style="margin-top:20px">Cleared tasks</h3>
-      <div class="wsi-list">${cleared.length?cleared.map(t=>`<div class="wsi-row"><div><b>${esc(t.site_name)}</b><div class="wsi-muted">Due ${dateText(t.due_date)} · Cleared by ${esc(t.cleared_name)} · ${esc(dateTimeText(t.cleared_at))}</div><p class="wsi-pre" style="margin:5px 0 0">${esc(t.clearance_reason)}</p></div><span class="wsi-pill waiting">Cleared – not inspected</span></div>`).join(""):'<div class="wsi-empty">No cleared tasks for this date range.</div>'}</div></section>`;
+      <div class="wsi-list">${cleared.length?cleared.map(t=>`<div class="wsi-row"><div><b>${esc(t.site_name)}</b><div class="wsi-muted">Due ${dateText(t.due_date)} · Cleared by ${esc(t.cleared_name)} · ${esc(dateTimeText(t.cleared_at))}</div><p class="wsi-pre" style="margin:5px 0 0">${esc(t.clearance_reason)}</p></div><span class="wsi-pill waiting">Cleared – not inspected</span></div>`).join(""):'<div class="wsi-empty">No cleared tasks for this date range.</div>'}</div><h3 style="margin-top:20px">Paused tasks</h3><p class="wsi-note">Routine tasks on hold or due during a paused period (shown by due Friday). These are not completed inspections.</p><div class="wsi-list">${paused.length?paused.map(t=>`<div class="wsi-row"><div><b>${esc(t.site_name)}</b><div class="wsi-muted">Due ${dateText(t.due_date)}</div></div><span class="wsi-pill waiting">Paused – not inspected</span></div>`).join(""):'<div class="wsi-empty">No paused tasks for this date range.</div>'}</div></section>`;
     content.querySelectorAll("[data-start]").forEach(b=>b.onclick=()=>{const task=pending.find(t=>t.id===b.dataset.start);if(task&&writer&&!historyLoading&&!saving)renderForm(task);});
     content.querySelectorAll("[data-clear-task]").forEach(b=>b.onclick=()=>{if(!historyLoading)clearTask(b.dataset.clearTask,b);});
     content.querySelectorAll("[data-open-action]").forEach(b=>b.onclick=()=>{if(!historyLoading&&!saving)openAction(b.dataset.openAction);});
