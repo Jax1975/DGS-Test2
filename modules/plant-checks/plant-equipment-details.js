@@ -1,4 +1,4 @@
-// DGS V83.51 — supplemental equipment records and private file library.
+// DGS V83.52 — supplemental equipment records and private file library.
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const trim=v=>String(v??"").trim();
 export const DOCUMENT_CATEGORIES=["Lifting chart","Manual","LOLER certificate","PUWER certificate","Service / maintenance","Other"];
@@ -65,7 +65,8 @@ export function plantEquipmentPayload(raw){
 }
 export function filterPlantAssets(assets,{archived=false,site="",owner="",type="",term=""}={}){
  const search=trim(term).toLowerCase();
- return assets.filter(a=>(archived?a.active===false:a.active!==false)&&(!site||a.site_id===site)&&(!owner||a.asset_type===owner)&&(!type||a.plant_type===type)&&(!search||`${a.fleet_number||""} ${a.serial_number||""}`.toLowerCase().includes(search)));
+ const registrationSearch=search.replace(/\s+/g,"");
+ return assets.filter(a=>(archived?a.active===false:a.active!==false)&&(!site||a.site_id===site)&&(!owner||a.asset_type===owner)&&(!type||a.plant_type===type)&&(!search||`${a.fleet_number||""} ${a.serial_number||""}`.toLowerCase().includes(search)||(registrationSearch&&trim(a.registration_number).toLowerCase().replace(/\s+/g,"").includes(registrationSearch))));
 }
 const sizeText=n=>n>=1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.ceil(n/1024))+" KB";
 const dateText=v=>v?new Date(v).toLocaleDateString("en-GB",{timeZone:"Europe/London"}):"";
@@ -90,8 +91,9 @@ export function openPlantEquipmentDetails(root,{supabase,asset,editable,companie
  const generalInfo=[
   ["Plant type",asset.plant_type],
   ["Make / Model",asset.make_model],
-  ["Fleet / Hire reference",asset.fleet_number],
   ["Serial number",asset.serial_number],
+  ["Fleet / Hire reference",asset.fleet_number],
+  ["Registration number",asset.registration_number],
   ["Ownership",asset.asset_type==="DGS"?"DGS-owned":asset.asset_type==="Hired"?"Hired":asset.asset_type],
   ["Status",asset.active===false?"Archived":"Active"],
   ["Current site",siteName||"Unassigned"]
