@@ -1,12 +1,12 @@
-// DGS V83.49 — supplemental equipment records and private file library.
+// DGS V83.50 — supplemental equipment records and private file library.
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const trim=v=>String(v??"").trim();
 export const DOCUMENT_CATEGORIES=["Lifting chart","Manual","LOLER certificate","PUWER certificate","Service / maintenance","Other"];
 export const ANCILLARY_TYPES=["Auger","Breaker","Bucket","Compaction plate","Digging bucket","Ditching bucket","Forks","Grab","Grading bucket","Lifting attachment","Quick hitch","Rake","Riddle bucket","Ripper","Rock bucket","Sweeper","Tilting bucket","Trenching bucket","Other"];
 export const FILE_TYPES=Object.freeze({pdf:"application/pdf",jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
 export const MAX_FILE_SIZE=20*1024*1024;
-const SCALARS=[["engine_oil","Engine oil specification",250],["hydraulic_oil","Hydraulic oil specification",250],["coolant","Coolant specification",250],["tyre_size","Tyre size",250],["loler_url","LOLER certificates – Dropbox URL",2048],["puwer_url","PUWER certificates – Dropbox URL",2048],["notes","Additional maintenance / equipment notes",2000]];
-const ROW_FIELDS={wear_parts:[["item","Wear part / description",160,true],["supplier","Supplier",250],["part_number","Part number",250],["notes","Notes",500]],ancillaries:[["type","Ancillary type",160,true],["description","Type / description (e.g. ditching bucket)",250],["size","Size / capacity",250],["reference","Serial / asset reference",250],["notes","Notes",500]]};
+const SCALARS=[["engine_oil","Engine oil specification",250],["hydraulic_oil","Hydraulic oil specification",250],["coolant","Coolant specification",250],["certificates_url","LOLER / PUWER certificates – Dropbox URL",2048],["notes","Additional maintenance / equipment notes",2000]];
+const ROW_FIELDS={wear_parts:[["item","Wear part / description",160,true],["supplier","Supplier",250],["part_number","Part number",250],["notes","Notes",500]],ancillaries:[["type","Ancillary type",160,true],["description","Type / description (e.g. ditching bucket)",250],["size","Size / capacity",250],["reference","Serial / asset reference",250],["notes","Notes",500]],additional_info:[["label","Information",160,true],["value","Details / specification",500]]};
 export function plantEquipmentFileType(file){
   const name=trim(file?.name),extension=name.split(".").pop()?.toLowerCase();
   if(!name||name.length>240||/[\x00-\x1F\x7F/\\]/.test(name)||!name.includes(".")||!Object.hasOwn(FILE_TYPES,extension))throw Error("Choose a PDF, JPG, PNG, DOCX or XLSX file with a valid filename.");
@@ -18,16 +18,31 @@ export function validDropboxUrl(raw){
  if(value.length>2048||/[\s\\\x00-\x1f\x7f]/.test(value))return false;
  return /^https:\/\/([a-z0-9-]+\.)*(dropbox\.com|dropboxusercontent\.com)([/?#][^\s]*)?$/i.test(value);
 }
+// Read both V83.49 records and the new format. A blank saved combined link or
+// an intentionally empty additional-information list must never be re-created.
+// If older records contained TWO different links, retain both for reference.
+export function normalizePlantEquipmentDetails(raw={}){
+ const source=raw||{},loler=trim(source.loler_url),puwer=trim(source.puwer_url);
+ const distinct=Boolean(loler&&puwer&&loler!==puwer);
+ const additional=Array.isArray(source.additional_info)?source.additional_info:[
+   {label:"Tyre size",value:trim(source.tyre_size)},
+   {label:"Blade type",value:""}
+ ];
+ return {...source,certificates_url:Object.hasOwn(source,"certificates_url")?trim(source.certificates_url):loler||puwer,
+  additional_info:additional,legacy_links:distinct?[{label:"Previous LOLER link",url:loler},{label:"Previous PUWER link",url:puwer}]:[]};
+}
 export function plantEquipmentPayload(raw){
+ if(Object.hasOwn(raw||{},"additional_info")&&!Array.isArray(raw.additional_info))throw Error("Invalid additional information list.");
+ const source=normalizePlantEquipmentDetails(raw);
  const out={};
  for(const [key,label,max] of SCALARS){
-  const value=trim(raw?.[key]);
+  const value=trim(source[key]);
   if(value.length>max)throw Error(label+" is too long.");
   if(key.endsWith("_url")&&!validDropboxUrl(value))throw Error("Enter a valid HTTPS Dropbox link for "+label+".");
   out[key]=value;
  }
  for(const [group,fields] of Object.entries(ROW_FIELDS)){
-  const list=raw?.[group]??[];
+  const list=source[group]??[];
   if(!Array.isArray(list)||list.length>50)throw Error("Maximum 50 entries per section.");
   out[group]=list.map(row=>{
     const item={};
@@ -37,6 +52,13 @@ export function plantEquipmentPayload(raw){
     }
     return item;
   });
+ }
+ // Preserve only genuinely distinct old links; the single editable URL is
+ // authoritative from now on. This also protects a deliberately cleared URL.
+ if(source.legacy_links.length===2){
+  const [loler,puwer]=source.legacy_links.map(x=>x.url);
+  if(!validDropboxUrl(loler)||!validDropboxUrl(puwer))throw Error("An existing certificate link is invalid. Contact an administrator before changing these details.");
+  out.loler_url=loler;out.puwer_url=puwer;
  }
  if(new TextEncoder().encode(JSON.stringify(out)).length>95000)throw Error("The plant details are too long. Shorten the notes or part list.");
  return out;
@@ -51,7 +73,9 @@ const styles=`
 .ped-dialog{width:min(920px,calc(100% - 20px));max-height:92vh;box-sizing:border-box;padding:18px;border:1px solid #b9c9bf;border-radius:13px;background:white;color:#17251d;overflow:auto}
 .ped-dialog::backdrop{background:#0b211ac2}.ped-dialog h2,.ped-dialog h3,.ped-dialog h4{margin:0 0 9px}.ped-dialog h2{font-size:21px}.ped-dialog h3{font-size:17px}.ped-dialog h4{font-size:14px}
 .ped-head,.ped-actions{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}.ped-actions{justify-content:flex-end}
-.ped-section{border:1px solid #d5e1d9;background:white;border-radius:10px;padding:14px;margin:12px 0}.ped-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.ped-field{display:grid;gap:5px;min-width:0;font-weight:600;font-size:13px;align-content:start}.ped-full{grid-column:1/-1}
+.ped-section{border:1px solid #d5e1d9;background:white;border-radius:10px;padding:14px;margin:12px 0}
+.ped-collapse{padding:0;overflow:hidden}.ped-collapse>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;padding:14px;font-size:16px;font-weight:700;background:#f4f7f5;color:#17452f}.ped-collapse>summary::-webkit-details-marker{display:none}.ped-collapse>summary::before{content:"▶";font-size:12px;flex:none}.ped-collapse[open]>summary::before{content:"▼"}.ped-collapse[open]>summary{border-bottom:1px solid #d5e1d9}.ped-collapse>summary:focus-visible{outline:2px solid #168447;outline-offset:-3px}.ped-count{margin-left:auto;color:#52665a;font-size:12px;font-weight:500;white-space:nowrap}.ped-collapse-body{padding:13px}.ped-collapse-body>.ped-actions{margin-bottom:8px}.ped-info-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(160px,1.5fr) auto;gap:8px;align-items:end;margin:9px 0}.ped-info-row .ped-btn{align-self:end}.ped-legacy{margin-top:9px;color:#53665b;font-size:13px}.ped-legacy a{color:#176b43;overflow-wrap:anywhere}
+@media(max-width:600px){.ped-info-row{grid-template-columns:1fr}.ped-info-row .ped-btn{justify-self:end}.ped-collapse{padding:0!important}.ped-collapse>summary{padding:12px}}.ped-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.ped-field{display:grid;gap:5px;min-width:0;font-weight:600;font-size:13px;align-content:start}.ped-full{grid-column:1/-1}
 .ped-field input,.ped-field select,.ped-field textarea{width:100%;box-sizing:border-box;padding:9px;border:1px solid #b9c9bf;border-radius:7px;font:inherit;background:white;color:#17251d;min-width:0}.ped-field textarea{resize:vertical}
 .ped-value{font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere}.ped-muted{font-size:13px;color:#53665b;margin:5px 0}.ped-row{border:1px solid #d5e1d9;border-radius:8px;padding:11px;margin:8px 0}.ped-btn{border:1px solid #b9c9bf;border-radius:7px;background:white;color:#17452f;font:inherit;font-weight:600;padding:9px 12px;cursor:pointer;display:inline-block;text-decoration:none;text-align:center}
 .ped-btn.primary{background:#168447;color:white;border-color:#168447}.ped-btn.danger{background:#fde9e7;color:#9d2c24;border-color:#edc2bd}.ped-btn:disabled{cursor:wait;opacity:.6}.ped-error{color:#9d2c24;font-weight:600}.ped-status{min-height:18px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.ped-table-wrap{overflow:auto}.ped-table{width:100%;border-collapse:collapse;font-size:13px}.ped-table td,.ped-table th{padding:9px 6px;text-align:left;border-bottom:1px solid #e5eae6;vertical-align:top;overflow-wrap:anywhere}.ped-table th{background:#f4f6f4}.ped-doc-name{max-width:300px;overflow-wrap:anywhere}.ped-tab[aria-pressed=true]{background:#168447;color:white;border-color:#168447}.ped-savebar{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:6px 0}
@@ -107,35 +131,51 @@ export function openPlantEquipmentDetails(root,{supabase,asset,editable,companie
    }
    return field(key,label,max,row[key],{required,full:key==="notes",type:key==="notes"?"textarea":"text",list:group==="wear_parts"&&key==="supplier"?"ped-suppliers":""});
   }).join("");
+  if(group==="additional_info")return `<div class="ped-info-row" data-row>${inputs}${editable?'<button class="ped-btn danger" type="button" data-remove>Remove</button>':""}</div>`;
   return `<div class="ped-row" data-row><div class="ped-head"><h4>${group==="wear_parts"?"Wear part":"Ancillary item"}</h4>${editable?'<button class="ped-btn danger" type="button" data-remove>Remove</button>':""}</div><div class="ped-grid">${inputs}</div></div>`;
  }
- function drawDetails(data){
-  body.innerHTML=`<form data-equipment-form><div class="ped-section"><h3>Service specifications</h3><p class="ped-muted">Record the manufacturer's specification for this asset.</p><div class="ped-grid">${SCALARS.slice(0,4).map(([k,l,m])=>field(k,l,m,data[k])).join("")}${field("maintenance_notes","Additional maintenance / equipment notes",2000,data.notes,{type:"textarea",full:true})}</div></div>
-  <section class="ped-section"><div class="ped-head"><h3>Wear parts and suppliers</h3>${editable?'<button type="button" class="ped-btn primary" data-add="wear_parts">+ Add wear part</button>':""}</div><datalist id="ped-suppliers">${companies.filter(c=>c.active&&(c.company_type==="supply"||c.company_type==="both")).map(c=>`<option value="${esc(c.company_name)}"></option>`).join("")}</datalist><div data-list="wear_parts">${(data.wear_parts||[]).map(r=>rowMarkup("wear_parts",r)).join("")||'<p class="ped-muted" data-empty>No wear parts recorded.</p>'}</div></section>
-  <section class="ped-section"><div class="ped-head"><h3>Ancillary items</h3>${editable?'<button type="button" class="ped-btn primary" data-add="ancillaries">+ Add ancillary item</button>':""}</div><div data-list="ancillaries">${(data.ancillaries||[]).map(r=>rowMarkup("ancillaries",r)).join("")||'<p class="ped-muted" data-empty>No ancillary items recorded.</p>'}</div></section>
-  <section class="ped-section"><h3>Certificate links</h3><div class="ped-grid">${linkField("loler_url","LOLER certificates – Dropbox URL",data.loler_url)}${linkField("puwer_url","PUWER certificates – Dropbox URL",data.puwer_url)}</div><p class="ped-muted">Paste the Dropbox file or folder sharing link. Dropbox permissions still apply.</p></section>
+ function drawDetails(rawData){
+  const data=normalizePlantEquipmentDetails(rawData);
+  const legacyMarkup=data.legacy_links.length===2?`<details class="ped-legacy"><summary>Previous separate Dropbox links (retained for reference)</summary><p class="ped-muted">Choose or paste your shared LOLER / PUWER folder URL above. Both previous links are retained.</p>${data.legacy_links.filter(x=>validDropboxUrl(x.url)).map(x=>`<p><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.label)}</a></p>`).join("")}</details>`:"";
+  function section(group,title,addLabel,emptyLabel,extra=""){
+   const rows=(data[group]||[]).filter(r=>editable||group!=="additional_info"||trim(r.value));
+   return `<details class="ped-section ped-collapse" data-section="${group}"><summary><span>${esc(title)}</span><span class="ped-count" data-count>${rows.length} ${rows.length===1?"entry":"entries"}</span></summary><div class="ped-collapse-body">${editable?`<div class="ped-actions"><button type="button" class="ped-btn primary" data-add="${group}">${esc(addLabel)}</button></div>`:""}${extra}<div data-list="${group}">${rows.map(r=>rowMarkup(group,r)).join("")||`<p class="ped-muted" data-empty>${esc(emptyLabel)}</p>`}</div></div></details>`;
+  }
+  body.innerHTML=`<form data-equipment-form><div class="ped-section"><h3>Service specifications</h3><p class="ped-muted">Record the manufacturer's specification for this asset.</p><div class="ped-grid">${SCALARS.slice(0,3).map(([k,l,m])=>field(k,l,m,data[k])).join("")}${field("maintenance_notes","Additional maintenance / equipment notes",2000,data.notes,{type:"textarea",full:true})}</div></div>
+  ${section("wear_parts","Wear parts and suppliers","+ Add wear part","No wear parts recorded.",`<datalist id="ped-suppliers">${companies.filter(c=>c.active&&(c.company_type==="supply"||c.company_type==="both")).map(c=>`<option value="${esc(c.company_name)}"></option>`).join("")}</datalist>`)}
+  ${section("ancillaries","Ancillary items","+ Add ancillary item","No ancillary items recorded.")}
+  ${section("additional_info","Additional information","+ Add information","No additional information recorded.")}
+  <section class="ped-section"><h3>LOLER / PUWER certificates</h3>${linkField("certificates_url","Dropbox folder or file URL",data.certificates_url)}<p class="ped-muted">Paste the shared Dropbox link. Dropbox permissions still apply.</p>${legacyMarkup}</section>
   ${editable?'<p class="ped-status" data-save-status role="status"></p><div class="ped-savebar"><button type="submit" class="ped-btn primary">Save plant details</button></div>':""}</form>
   <section class="ped-section"><div class="ped-head"><h3>Equipment documents</h3><div class="ped-actions"><button type="button" data-doc-tab="active" class="ped-btn ped-tab">Current documents</button><button type="button" data-doc-tab="archived" class="ped-btn ped-tab">Archived documents</button></div></div>
   ${editable?`<form data-upload-form style="margin:10px 0 14px"><div class="ped-grid"><label class="ped-field">Document category<select name="category">${DOCUMENT_CATEGORIES.map(c=>`<option>${esc(c)}</option>`).join("")}</select></label><label class="ped-field">Document title<input name="title" maxlength="160" required placeholder="e.g. Lifting chart – PC290"></label><label class="ped-field ped-full">Choose file<input name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx"></label></div><p class="ped-muted">PDF, JPG, PNG, Word (.docx) or Excel (.xlsx), up to 20 MB per file. Documents save separately from the details above.</p><div class="ped-actions"><button class="ped-btn primary" type="submit">Upload document</button></div></form>`:""}<p class="ped-status" data-doc-status role="status"></p><div data-documents></div></section>`;
   const form=body.querySelector("[data-equipment-form]");
   if(editable){
+   // Native required-field validation must open any closed section before
+   // the browser focuses the invalid control.
+   form.addEventListener("invalid",ev=>{const section=ev.target.closest("details[data-section]");if(section)section.open=true;},true);
+   const updateCount=group=>{
+    const section=form.querySelector(`[data-section="${group}"]`),n=section.querySelectorAll("[data-row]").length;
+    section.querySelector("[data-count]").textContent=n+" "+(n===1?"entry":"entries");
+   };
    form.addEventListener("input",()=>{dirty=true;});
    form.addEventListener("change",()=>{dirty=true;});
    form.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{
     const group=b.dataset.add,list=form.querySelector(`[data-list="${group}"]`);
     if(list.querySelectorAll("[data-row]").length>=50){status(form.querySelector("[data-save-status]"),"Maximum 50 entries per section.",true);return;}
-    list.querySelector("[data-empty]")?.remove();list.insertAdjacentHTML("beforeend",rowMarkup(group));dirty=true;
+    list.querySelector("[data-empty]")?.remove();list.insertAdjacentHTML("beforeend",rowMarkup(group));dirty=true;updateCount(group);
     list.lastElementChild.querySelector("input,select")?.focus();
    });
    form.addEventListener("click",ev=>{
-    const b=ev.target.closest("[data-remove]");if(!b)return;const row=b.closest("[data-row]"),list=row.parentElement;row.remove();dirty=true;
+    const b=ev.target.closest("[data-remove]");if(!b)return;const row=b.closest("[data-row]"),list=row.parentElement;row.remove();dirty=true;updateCount(list.dataset.list);
     if(!list.querySelector("[data-row]"))list.innerHTML='<p class="ped-muted" data-empty>No entries recorded.</p>';
    });
    form.onsubmit=ev=>{ev.preventDefault();saveDetails();};
    async function doSave(){
     const msg=form.querySelector("[data-save-status]");status(msg,"Saving plant details…");
     try{
-     const raw={};
+     // Keep differing V83.49 certificate links as reference only.
+     const raw=data.legacy_links.length===2?{loler_url:data.legacy_links[0].url,puwer_url:data.legacy_links[1].url}:{};
      // With repeatable fields, explicitly read only the named scalar controls.
      for(const [key] of SCALARS)raw[key]=String(form.querySelector(`[name="${key==="notes"?"maintenance_notes":key}"]`)?.value??"");
      for(const [group,fields] of Object.entries(ROW_FIELDS)){
@@ -147,7 +187,7 @@ export function openPlantEquipmentDetails(root,{supabase,asset,editable,companie
      revision=next;dirty=false;
      if(live()){
       // Refresh saved certificate links without resetting any equipment fields.
-      for(const key of ["loler_url","puwer_url"]){
+      for(const key of ["certificates_url"]){
        const input=form.elements.namedItem(key),host=input.closest("label").parentElement;host.querySelector("a")?.remove();
        if(payload[key])host.insertAdjacentHTML("beforeend",`<a class="ped-btn" href="${esc(payload[key])}" target="_blank" rel="noopener noreferrer" style="margin-top:6px">Open Dropbox certificates</a>`);
       }
