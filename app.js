@@ -1,12 +1,12 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./supabase-config.js";
-import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js?v=83.54";
-import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=83.53";
+import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js?v=83.60";
+import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=83.60";
 import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.34";
-import { mountSiteRegister } from "./modules/site-register.js?v=83.48";
-import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js?v=83.56";
-import { mountExcavationInspections, readExcavationTasks, readExcavationActions, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.54";
+import { mountSiteRegister } from "./modules/site-register.js?v=83.60";
+import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js?v=83.60";
+import { mountExcavationInspections, readExcavationTasks, readExcavationActions, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.60";
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
 import { mountDrainageCalculator } from "./modules/drainage-calculator.js?v=83.59";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
@@ -167,7 +167,7 @@ installResponsiveTables(document.body);
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
 });
-const ROLES = sortedDropdown(["Super Admin","Admin","Commercial","Estimating","Plant","Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"]);
+const ROLES = sortedDropdown(["Super Admin","Admin","Commercial","Estimating","Plant","Manager", "Ops Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"]);
 const APP_LIST = [
   ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Register"],["site_register","Site Register"],["hire_company_register","Hire/Supply Chain Company"],
   ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Supervisor Site Inspection"],["excavation_inspections","Excavation Inspection"],["personal_notes","Notes & Reminders"],["drainage_calculator","Drainage Calculator"],
@@ -178,7 +178,7 @@ const APP_LIST = [
 const fixedModuleAccess = (role, key) => {
   if (key === "dashboard") return true;
   if (key === "user_management") return ["Super Admin","Admin"].includes(role);
-  if (key === "plant_management") return ["Super Admin","Admin","Plant","Manager"].includes(role);
+  if (key === "plant_management") return ["Super Admin","Admin","Plant","Manager", "Ops Manager"].includes(role);
   if (key === "site_register") return ROLES.includes(role);
   if (key === "hire_company_register" || key === "personal_notes") return ROLES.includes(role) && role !== "Operator";
   if (key === "site_inspections") return canCompleteWeeklySiteInspection(role) || canReviewWeeklySiteInspection(role);
@@ -191,7 +191,7 @@ let weeklyInspectionMount = null, weeklyTaskRefreshTimer = null, excavationMount
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const isAdmin = () => ["Super Admin","Admin"].includes(profile?.role);
 const canManagePlant = () => ["Super Admin","Admin","Plant"].includes(profile?.role);
-const canOpenPlantRegister = () => canManagePlant() || profile?.role === "Manager";
+const canOpenPlantRegister = () => canManagePlant() || ["Manager","Ops Manager"].includes(profile?.role);
 const canViewSites = () => profile?.status === "active" && ROLES.includes(profile.role);
 const isSuper = () => profile?.role === "Super Admin";
 const notify = (msg) => window.alert(msg);
@@ -381,7 +381,7 @@ async function readExcavationDashboardTasks(){
   if(!profile || !permissions.excavation_inspections) return result;
   await Promise.all([
     readExcavationTasks(supabase).then(rows=>{result.rows=rows;}).catch(error=>{result.error=error;}),
-    ["Manager","Supervisor"].includes(profile.role)?readExcavationActions(supabase).then(rows=>{result.actions=rows;}).catch(error=>{result.actionError=error;}):Promise.resolve()
+    ["Manager", "Ops Manager","Supervisor"].includes(profile.role)?readExcavationActions(supabase).then(rows=>{result.actions=rows;}).catch(error=>{result.actionError=error;}):Promise.resolve()
   ]);
   return result;
 }
@@ -765,49 +765,98 @@ async function inviteUser() {
 }
 async function editRolePermissions(users) {
   if (!isSuper()) return;
-  const overlay = document.createElement("div"); overlay.className = "modal-backdrop";
-  overlay.innerHTML = `<section class="modal card"><div class="section-heading"><h2>Role permissions</h2><button type="button" class="btn secondary" data-close>Close</button></div>
-    <p class="muted">Set default module access for each role. Personal overrides take priority unless you explicitly apply the defaults to everyone.</p>
-    <label class="field">Select role<select data-role>${ROLES.map(r=>`<option ${r==="Operator"?"selected":""}>${esc(r)}</option>`).join("")}</select></label>
-    <p class="muted" data-count></p>
+  const overlay=document.createElement("div");overlay.className="modal-backdrop";
+  overlay.innerHTML=`<section class="modal card"><div class="section-heading"><h2>Role permissions</h2><button type="button" class="btn secondary" data-close>Close</button></div>
+    <p class="muted">Select one or more roles, then choose Allow or Deny for the modules you want to change. No change keeps each role's own settings.</p>
+    <fieldset style="margin:0 0 12px;border:1px solid #d5e1d9;border-radius:8px;padding:10px;min-width:0"><legend>Select roles</legend>
+      <label style="display:flex;align-items:center;gap:8px;min-height:40px;width:fit-content;font-weight:600"><input type="checkbox" data-role-all> Select all roles</label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:8px">${ROLES.map(role=>`<label class="permission-item" style="min-width:0;margin:0;min-height:42px"><input type="checkbox" data-role-check value="${esc(role)}"> <span style="overflow-wrap:anywhere">${esc(role)}</span></label>`).join("")}</div>
+    </fieldset>
+    <p class="muted" data-count role="status" aria-live="polite">Select at least one role.</p>
     <form data-role-form><div class="permission-grid" data-modules></div>
-    <p class="muted">Dashboard and protected workspaces retain their role rules (Plant Register, Site Register, Supervisor Site Inspection and User Management).</p>
-    <label class="permission-item"><input type="checkbox" name="clear_overrides"> Apply to all users of this role, removing their personal overrides for the configurable modules above</label>
-    <div class="modal-actions"><button type="button" class="btn secondary" data-close>Cancel</button><button class="btn primary" type="submit" disabled>Save role permissions</button></div><p class="error" data-error role="status"></p></form></section>`;
+    <p class="muted">Protected workspaces retain their role rules. Mixed defaults can be changed together, or left unchanged.</p>
+    <label class="permission-item"><input type="checkbox" name="clear_overrides" disabled> Apply to all users in the selected roles, removing individual overrides for the changed modules only</label>
+    <p class="muted" data-change-count role="status">0 modules selected for change.</p>
+    <div class="modal-actions"><button type="button" class="btn secondary" data-close>Cancel</button><button class="btn primary" type="submit" disabled>Save role permissions</button></div><p class="error" data-error role="alert"></p></form></section>`;
   document.body.append(overlay);
-  const roleSelect=overlay.querySelector("[data-role]"), form=overlay.querySelector("form"), host=overlay.querySelector("[data-modules]"), error=overlay.querySelector("[data-error]"), submit=form.querySelector("[type=submit]");
-  let sequence=0, loadedRole=null, saving=false;
+  const roleChecks=[...overlay.querySelectorAll("[data-role-check]")],roleAll=overlay.querySelector("[data-role-all]");
+  const form=overlay.querySelector("form"),host=overlay.querySelector("[data-modules]"),error=overlay.querySelector("[data-error]"),submit=form.querySelector("[type=submit]");
+  const changes=new Map();let selectedRoles=[],sequence=0,loaded=false,saving=false;
   const close=()=>{if(!saving)overlay.remove();};
   overlay.querySelectorAll("[data-close]").forEach(b=>b.onclick=close);
-  async function load(){
-    const request=++sequence, role=roleSelect.value;
-    loadedRole=null; submit.disabled=true; error.textContent=""; form.elements.clear_overrides.checked=false; host.textContent="Loading permissions…";
-    overlay.querySelector("[data-count]").textContent=`${users.filter(u=>u.role===role).length} current accounts with this role (including blocked/pending accounts).`;
-    const {data,error:err}=await supabase.from("dgs_role_permissions").select("app_key,allowed").eq("role",role);
-    if(request!==sequence || !overlay.isConnected)return;
-    if(err){host.textContent="";error.textContent=err.message;return;}
-    const defaults=Object.fromEntries((data||[]).map(x=>[x.app_key,x.allowed]));
-    host.innerHTML=APP_LIST.map(([key,label])=>{
-      const fixed=fixedModuleAccess(role,key);
-      return fixed===null?`<label class="permission-item"><input type="checkbox" name="permission" value="${key}" ${defaults[key]?"checked":""}> <span>${esc(label)}</span></label>`:`<label class="permission-item"><input type="checkbox" ${fixed?"checked":""} disabled> <span>${esc(label)} <small class="muted">(fixed)</small></span></label>`;
-    }).join("");
-    loadedRole=role;submit.disabled=false;
+  function syncRoles(){
+    const chosen=new Set(selectedRoles);
+    roleChecks.forEach(input=>{input.checked=chosen.has(input.value);});
+    roleAll.checked=selectedRoles.length===ROLES.length;
+    roleAll.indeterminate=selectedRoles.length>0&&selectedRoles.length<ROLES.length;
+    overlay.querySelector("[data-count]").textContent=selectedRoles.length?`${selectedRoles.length} role(s) selected · ${users.filter(u=>chosen.has(u.role)).length} current accounts (including blocked/pending).`:"Select at least one role.";
   }
-  roleSelect.onchange=load;
-  form.onsubmit=async e=>{
-    e.preventDefault();if(saving||loadedRole!==roleSelect.value)return;
-    const fd=new FormData(form), role=loadedRole, reset=fd.has("clear_overrides");
-    const values=new Set(fd.getAll("permission"));
-    if(!confirm(reset?`Save defaults for ${role} and remove personal overrides for all current ${role} users? This will replace their personalised module access.`:`Save the default module access for ${role}? Existing personalised overrides will be retained.`))return;
-    saving=true;submit.disabled=true;roleSelect.disabled=true; error.textContent="Saving…";
+  function syncSave(){
+    submit.disabled=!loaded||!changes.size||saving;
+    form.elements.clear_overrides.disabled=submit.disabled;
+    overlay.querySelector("[data-change-count]").textContent=`${changes.size} module(s) selected for change.`;
+  }
+  async function load(){
+    const request=++sequence, roles=selectedRoles.slice();
+    loaded=false;changes.clear();form.elements.clear_overrides.checked=false;error.textContent="";
+    syncRoles();syncSave();
+    if(!roles.length){host.innerHTML="";return;}
+    host.textContent="Loading current defaults…";
     try{
-      const {error:err}=await supabase.rpc("dgs_save_role_permissions_v8359",{p_role:role,p_permissions:editableModules.map(([app_key])=>({app_key,allowed:fixedModuleAccess(role,app_key)??values.has(app_key)})),p_clear_overrides:reset});
+      const {data,error:err}=await supabase.from("dgs_role_permissions").select("role,app_key,allowed").in("role",roles);
+      if(request!==sequence||!overlay.isConnected)return;
       if(err)throw err;
-      overlay.remove();notify("Role permissions saved. Users will see changes when they refresh or sign in again.");try{permissions=await getPermissions();await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
-    }catch(err){error.textContent=err.message;}
-    finally{saving=false;submit.disabled=false;roleSelect.disabled=false;}
+      const defaults=new Map((data||[]).map(r=>[`${r.role}\u0000${r.app_key}`,r.allowed===true]));
+      host.innerHTML=APP_LIST.map(([key,label])=>{
+        const fixed=roles.map(role=>fixedModuleAccess(role,key));
+        if(fixed.some(v=>v!==null)){
+          const text=fixed.every(v=>v===true)?"Available":fixed.every(v=>v===false)?"Unavailable":"Varies by role";
+          return `<div class="permission-item user-access-fixed"><span>${esc(label)} — ${text} (fixed)</span></div>`;
+        }
+        const values=roles.map(role=>defaults.get(`${role}\u0000${key}`)===true);
+        const allAllowed=values.every(Boolean),allDenied=values.every(v=>!v);
+        const current=allAllowed?"Allowed":allDenied?"Denied":"Mixed";
+        return `<label class="field" style="margin:4px 0">${esc(label)}<select class="user-access-select" data-bulk-module="${esc(key)}" data-access-tone="${allAllowed?"allow":allDenied?"deny":"mixed"}" data-current-tone="${allAllowed?"allow":allDenied?"deny":"mixed"}"><option value="unchanged" selected>No change — ${current}</option><option value="allow">Allow selected roles</option><option value="deny">Deny selected roles</option></select></label>`;
+      }).join("");
+      host.querySelectorAll("[data-bulk-module]").forEach(el=>el.onchange=()=>{
+        if(!loaded||saving)return;
+        if(el.value==="allow"||el.value==="deny")changes.set(el.dataset.bulkModule,el.value==="allow");
+        else changes.delete(el.dataset.bulkModule);
+        el.dataset.accessTone=el.value==="unchanged"?el.dataset.currentTone:el.value;
+        syncSave();
+      });
+      loaded=true;syncSave();
+    }catch(err){
+      if(request!==sequence||!overlay.isConnected)return;
+      host.innerHTML="";error.textContent=err.message||"Could not load role permissions.";syncSave();
+    }
+  }
+  function chooseRoles(roles){
+    if(saving){syncRoles();return;}
+    if(changes.size&&!confirm("Changing the selected roles will discard your unsaved module changes. Continue?")){syncRoles();return;}
+    selectedRoles=ROLES.filter(r=>roles.includes(r));
+    load();
+  }
+  roleAll.onchange=()=>chooseRoles(roleAll.checked?ROLES:[]);
+  roleChecks.forEach(input=>input.onchange=()=>chooseRoles(roleChecks.filter(c=>c.checked).map(c=>c.value)));
+  form.onsubmit=async e=>{
+    e.preventDefault();if(saving||!loaded||!selectedRoles.length||!changes.size)return;
+    const roles=selectedRoles.slice(),reset=form.elements.clear_overrides.checked;
+    const p_changes=[...changes].map(([app_key,allowed])=>({app_key,allowed}));
+    const confirmation=`Apply ${p_changes.length} module change(s) to ${roles.length} selected role(s): ${roles.join(", ")}?${reset?" Individual overrides for these changed modules will be removed.":" Individual overrides and all unchanged modules will be retained."}`;
+    if(!confirm(confirmation))return;
+    saving=true;syncSave();roleAll.disabled=true;roleChecks.forEach(c=>c.disabled=true);
+    const selects=[...host.querySelectorAll("[data-bulk-module]")];selects.forEach(el=>el.disabled=true);
+    error.textContent="Saving…";
+    try{
+      const {error:err}=await supabase.rpc("dgs_save_role_permissions_bulk_v8360",{p_roles:roles,p_changes,p_clear_overrides:reset});
+      if(err)throw err;
+      overlay.remove();notify(`Role permissions saved for ${roles.length} role(s). Users will see changes when they refresh or sign in again.`);
+      try{permissions=await getPermissions();await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
+    }catch(err){error.textContent=err.message||"Could not save role permissions.";}
+    finally{saving=false;roleAll.disabled=false;roleChecks.forEach(c=>c.disabled=false);selects.forEach(el=>el.disabled=false);syncSave();}
   };
-  load();
+  syncRoles();syncSave();
 }
 async function editUser(user) {
   if (!user) return;
@@ -855,7 +904,7 @@ async function editUser(user) {
     const values=editableModules.filter(([key])=>fixedModuleAccess(role,key)===null&&["allow","deny"].includes(overrides[key])).map(([app_key])=>({app_key,allowed:overrides[app_key]==="allow"}));
     saving=true;submit.disabled=true;error.textContent="Saving…";
     try{
-      const {error:err}=await supabase.rpc("dgs_save_user_permissions_v8359",{p_user_id:user.id,p_role:role,p_full_name:String(fd.get("full_name")),p_company:String(fd.get("company")),p_permissions:values});
+      const {error:err}=await supabase.rpc("dgs_save_user_permissions_v8360",{p_user_id:user.id,p_role:role,p_full_name:String(fd.get("full_name")),p_company:String(fd.get("company")),p_permissions:values});
       if(err)throw err;
       overlay.remove();
       try{if(user.id===profile.id){profile=await getProfile(profile.id);permissions=await getPermissions();}await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
@@ -1102,7 +1151,7 @@ async function downloadCompletedToolboxTalk(sessionId, button) {
 async function toolboxTalksModule() {
   currentSection = "toolbox_talks";
   const admin = ["Super Admin", "Admin", "Health & Safety"].includes(profile.role);
-  const supervisor = ["Super Admin", "Admin", "Health & Safety", "Manager", "Supervisor", "Engineer"].includes(profile.role);
+  const supervisor = ["Super Admin", "Admin", "Health & Safety", "Manager", "Ops Manager", "Supervisor", "Engineer"].includes(profile.role);
   const [{ data: talks, error: talksError }, { data: myTasks, error: tasksError }, { data: mySessions, error: sessionsError }] = await Promise.all([
     supabase.from("dgs_toolbox_talks").select("id,reference,title,revision,revision_date,review_date,storage_path,status,created_at").order("created_at", { ascending: false }),
     supabase.from("dgs_toolbox_tbt_tasks").select("id,batch_id,status,completed_at,completed_session_id,created_at").eq("user_id", profile.id).order("created_at", { ascending: false }),
@@ -1301,7 +1350,7 @@ function openPlantChecks() {
   });
 }
 function openPlantManagement() {
-  if (!canOpenPlantRegister()) return notify("Only Super Admin, Admin, Plant and Manager can access the Plant Register.");
+  if (!canOpenPlantRegister()) return notify("Only Super Admin, Admin, Plant, Manager and Ops Manager can access the Plant Register.");
   openPlantRegister("plant_management");
 }
 function openPlantRegister(returnTo = "plant_checks") {
