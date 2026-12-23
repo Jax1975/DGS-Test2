@@ -10,7 +10,7 @@ import { mountExcavationInspections, readExcavationTasks, readExcavationActions,
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
 import { mountDrainageCalculator } from "./modules/drainage-calculator.js?v=83.59";
 import { mountClientSheqReport } from "./modules/client-sheq-report.js?v=83.64";
-import { mountXYZConverter } from "./modules/xyz-converter.js?v=83.67";
+import { mountXYZConverter } from "./modules/xyz-converter.js?v=83.69";
 import { mountSpreadCheck } from "./modules/spread-check.js?v=83.63";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 import { installResponsiveTables, bindResponsiveMenu } from "./modules/responsive-layout.js?v=83.54";
