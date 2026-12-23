@@ -38,7 +38,7 @@ export function decodeGrid(buffer){
   const grid=new DataView(buffer);
   if(grid.byteLength!==HEADER+COLUMNS*ROWS*STRIDE||
     String.fromCharCode(...new Uint8Array(buffer,0,7))!=="DGSOS15"||grid.getUint8(7)!==1)
-    throw new Error("The OSTN15/OSGM15 data file is missing or invalid. Ask DGS support to check the V83.67 installation.");
+    throw new Error("The OSTN15/OSGM15 data file is missing or invalid. Ask DGS support to check the V83.69 installation.");
   return grid;
 }
 let gridPromise;
@@ -48,7 +48,7 @@ export async function loadGrid(){
       let response;
       try{response=await fetch(GRID_URL,{cache:"force-cache"});}
       catch{throw new Error("Unable to load the OSTN15/OSGM15 grid. Connect to the internet and try again.");}
-      if(!response.ok)throw new Error("The OSTN15/OSGM15 grid could not be loaded. Check that the V83.67 asset was uploaded.");
+      if(!response.ok)throw new Error("The OSTN15/OSGM15 grid could not be loaded. Check that the V83.69 asset was uploaded.");
       const buffer=await response.arrayBuffer(),grid=decodeGrid(buffer);
       if(!globalThis.crypto?.subtle)throw new Error("A secure connection is required to verify the transformation data.");
       const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buffer)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -141,7 +141,7 @@ export function globalToXYZ(grid,{latitude,longitude,ellipsoidalHeight}){
     elevation:h===null?null:h-s.geoid,ellipsoidalHeight:h,geoid:s.geoid,flag:s.flag,datum:datumText(s.flag)};
 }
 /** Convert explicit unsigned DMS fields and hemisphere to signed decimal degrees.
- * Direction is required even for zero degrees (e.g. 0° 7′ 11.732″ W).
+ * Direction is required even for zero degrees (e.g. 0° 7′ 11.73206″ W).
  * Never round the input to the display precision before the OSTN15 projection.
  */
 export function fromDMS(axis,{degrees,minutes,seconds,direction}){
@@ -184,28 +184,31 @@ function parseReverseInputs(values,format){
 export function toDMS(value,axis){
   if(!Number.isFinite(value)||!["latitude","longitude"].includes(axis)||Math.abs(value)>(axis==="latitude"?90:180))
     throw new CoordinateError("Invalid coordinate.");
-  const milliseconds=Math.round(Math.abs(value)*3600000);
-  const d=Math.floor(milliseconds/3600000),m=Math.floor(milliseconds%3600000/60000),s=(milliseconds%60000)/1000;
+  // Round the entire angle in integer hundred-thousandths of an arcsecond, not the seconds
+  // component alone, so 59.999995 seconds carries correctly into minutes
+  // and degrees. All valid angles fit within Number's safe integer range.
+  const ticks=Math.round(Math.abs(value)*360000000);
+  const d=Math.floor(ticks/360000000),m=Math.floor(ticks%360000000/6000000),s=(ticks%6000000)/100000;
   const hemi=axis==="latitude"?(value<0?"S":"N"):(value<0?"W":"E");
-  return `${d}° ${String(m).padStart(2,"0")}′ ${s.toFixed(3).padStart(6,"0")}″ ${hemi}`;
+  return `${d}° ${String(m).padStart(2,"0")}′ ${s.toFixed(5).padStart(8,"0")}″ ${hemi}`;
 }
 const fixed=(v,d)=>v===null?"Not entered":(Math.abs(v)<0.5*10**(-d)?0:v).toFixed(d);
 const fmtM=v=>v===null?"Not entered":fixed(v,3)+" m";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const metrics=(pairs)=>`<dl class="xy-metrics">${pairs.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
 function resultHTML(r,mode){
-  const dd=metrics([["Latitude (DD)",fixed(r.latitude,8)+"°"],["Longitude (DD)",fixed(r.longitude,8)+"°"],["Global elevation · ETRS89 ellipsoid",fmtM(r.ellipsoidalHeight)]]);
+  const dd=metrics([["Latitude (DD)",fixed(r.latitude,10)+"°"],["Longitude (DD)",fixed(r.longitude,10)+"°"],["Global elevation · ETRS89 ellipsoid",fmtM(r.ellipsoidalHeight)]]);
   const dms=metrics([["Latitude (DMS)",toDMS(r.latitude,"latitude")],["Longitude (DMS)",toDMS(r.longitude,"longitude")],["Global elevation · ETRS89 ellipsoid",fmtM(r.ellipsoidalHeight)]]);
   const xyz=metrics([["Easting (X)",fmtM(r.easting)],["Northing (Y)",fmtM(r.northing)],["Elevation (Z) · "+r.datum,fmtM(r.elevation)]]);
   const datum=`<p class="xy-note"><strong>Vertical datum:</strong> ${esc(r.datum)} · OSGM15 geoid separation: <strong>${fmtM(r.geoid)}</strong>.</p>`;
-  const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(fixed(r.latitude,8)+","+fixed(r.longitude,8));
+  const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(fixed(r.latitude,10)+","+fixed(r.longitude,10));
   return `<h3>Converted coordinates</h3>${mode==="reverse"?xyz:""}<h4>Global coordinates · decimal degrees</h4>${dd}<h4>Global coordinates · degrees, minutes and seconds</h4>${dms}${mode==="forward"?"<h4>British National Grid coordinates</h4>"+xyz:""}${datum}
     ${r.flag===15?'<p class="xy-warning">Offshore datum: check the suitability of this transformation with your surveyor.</p>':""}
     <div class="xy-actions"><button type="button" class="btn primary" data-copy="decimal">Copy decimal coordinates</button><button type="button" class="btn primary" data-copy="dms">Copy DMS coordinates</button><button type="button" class="btn primary" data-copy="xyz">Copy XYZ</button><a class="btn primary xy-map" target="_blank" rel="noopener noreferrer" href="${esc(map)}">Open in Google Maps</a></div><p class="xy-note" role="status" data-copy-status></p>`;
 }
 function copyText(r,format){
   if(format==="xyz")return `British National Grid (OSGB36; OSTN15)\nEasting (m): ${fixed(r.easting,3)}\nNorthing (m): ${fixed(r.northing,3)}\nElevation (m, ${r.datum}): ${r.elevation===null?"Not entered":fixed(r.elevation,3)}`;
-  return `ETRS89 (GRS80; OSTN15/OSGM15)\nLatitude: ${format==="dms"?toDMS(r.latitude,"latitude"):fixed(r.latitude,8)}\nLongitude: ${format==="dms"?toDMS(r.longitude,"longitude"):fixed(r.longitude,8)}\nEllipsoidal height (m): ${r.ellipsoidalHeight===null?"Not entered":fixed(r.ellipsoidalHeight,3)}`;
+  return `ETRS89 (GRS80; OSTN15/OSGM15)\nLatitude: ${format==="dms"?toDMS(r.latitude,"latitude"):fixed(r.latitude,10)}\nLongitude: ${format==="dms"?toDMS(r.longitude,"longitude"):fixed(r.longitude,10)}\nEllipsoidal height (m): ${r.ellipsoidalHeight===null?"Not entered":fixed(r.ellipsoidalHeight,3)}`;
 }
 const style=`
 .xy-wrap{display:grid;gap:16px;min-width:0;color:#17251d}
@@ -257,7 +260,7 @@ function dmsFields(axis){
   return `<fieldset class="xy-dms-group"><legend>${label}</legend><div class="xy-dms-fields">
     ${input("Degrees","Degrees (°)",lat?"51":"0","numeric")}
     ${input("Minutes","Minutes (′)",lat?"29":"07","numeric")}
-    ${input("Seconds","Seconds (″)",lat?"21.716":"11.732","decimal")}
+    ${input("Seconds","Seconds (″)",lat?"21.71634":"11.73206","decimal")}
     <label class="xy-field xy-direction">Direction<select name="${axis}Direction" aria-required="true" disabled><option value="">Select</option><option value="${lat?"N":"E"}">${lat?"N":"E"}</option><option value="${lat?"S":"W"}">${lat?"S":"W"}</option></select></label>
   </div></fieldset>`;
 }
@@ -281,8 +284,8 @@ export function mountXYZConverter(target,{onBack,gridLoader=loadGrid}={}){
     <section class="xy-panel" data-panel="reverse" hidden><h3>Input – ETRS89 geographic coordinates</h3><form data-form="reverse" novalidate>
     <div class="xy-format-tabs" role="group" aria-label="Coordinate input format"><button type="button" class="btn primary" data-format="decimal" aria-pressed="true">Decimal Degrees (DD)</button><button type="button" class="btn primary" data-format="dms" aria-pressed="false">Degrees, Minutes &amp; Seconds (DMS)</button></div>
     <div class="xy-fields" data-coordinate-format="decimal">
-      ${field("latitude","Latitude – decimal degrees","e.g. 51.48936565",true)}
-      ${field("longitude","Longitude – decimal degrees","e.g. -0.11992557",true)}
+      ${field("latitude","Latitude – decimal degrees","e.g. 51.4893656495",true)}
+      ${field("longitude","Longitude – decimal degrees","e.g. -0.1199255718",true)}
     </div>
     <div class="xy-fields" data-coordinate-format="dms" hidden>
       ${dmsFields("latitude")}
@@ -293,7 +296,7 @@ export function mountXYZConverter(target,{onBack,gridLoader=loadGrid}={}){
     <div class="xy-fields">${field("ellipsoidalHeight","Global ellipsoidal height – metres (optional)","e.g. 66.057")}</div>
     <p class="xy-note">Height must be relative to the ETRS89 / GRS80 ellipsoid, not a map altitude or height above sea level. Leave height blank for horizontal conversion only.</p><div class="xy-actions"><button type="submit" class="btn primary">Convert Coordinates</button><button type="button" class="btn secondary" data-reset>Clear / Reset</button></div></form>
     <p class="xy-error" role="alert" data-error hidden></p><p class="xy-note" role="status" data-status></p><section class="xy-results" aria-live="polite" data-results hidden></section></section>
-    <p class="xy-note"><strong>Accuracy:</strong> ETRS89 is suitable for ordinary WGS84 map display, but is not identical to current-epoch WGS84 for precise surveying. Display rounding is not a statement of survey accuracy. Verify critical setting-out coordinates against approved survey control. Conversion occurs on this device; opening Google Maps sends the position to Google.</p>
+    <p class="xy-note"><strong>Accuracy:</strong> ETRS89 is suitable for ordinary WGS84 map display, but is not identical to current-epoch WGS84 for precise surveying. Coordinates are displayed to 10 decimal places in decimal degrees and DMS seconds to 5 decimal places to reduce numerical rounding. This is display precision, not a statement of survey accuracy. Verify critical setting-out coordinates against approved survey control. Conversion occurs on this device; opening Google Maps sends the position to Google.</p>
     <p class="xy-credit">© Copyright and database rights Ordnance Survey Limited 2016, © Crown copyright and database rights Land &amp; Property Services 2016 and/or © Ordnance Survey Ireland, 2016. All rights reserved. <a href="assets/OSTN15-OSGM15-LICENSE.txt" target="_blank" rel="noopener noreferrer">Model licence</a> · <a href="https://www.ordnancesurvey.co.uk/geodesy-positioning/coordinate-transformations/resources" target="_blank" rel="noopener noreferrer">OS transformation resources</a>.</p>
   </div>`;
   let mode="forward";
