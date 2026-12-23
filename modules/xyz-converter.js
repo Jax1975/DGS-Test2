@@ -38,7 +38,7 @@ export function decodeGrid(buffer){
   const grid=new DataView(buffer);
   if(grid.byteLength!==HEADER+COLUMNS*ROWS*STRIDE||
     String.fromCharCode(...new Uint8Array(buffer,0,7))!=="DGSOS15"||grid.getUint8(7)!==1)
-    throw new Error("The OSTN15/OSGM15 data file is missing or invalid. Ask DGS support to check the V83.65 installation.");
+    throw new Error("The OSTN15/OSGM15 data file is missing or invalid. Ask DGS support to check the V83.66 installation.");
   return grid;
 }
 let gridPromise;
@@ -48,7 +48,7 @@ export async function loadGrid(){
       let response;
       try{response=await fetch(GRID_URL,{cache:"force-cache"});}
       catch{throw new Error("Unable to load the OSTN15/OSGM15 grid. Connect to the internet and try again.");}
-      if(!response.ok)throw new Error("The OSTN15/OSGM15 grid could not be loaded. Check that the V83.65 asset was uploaded.");
+      if(!response.ok)throw new Error("The OSTN15/OSGM15 grid could not be loaded. Check that the V83.66 asset was uploaded.");
       const buffer=await response.arrayBuffer(),grid=decodeGrid(buffer);
       if(!globalThis.crypto?.subtle)throw new Error("A secure connection is required to verify the transformation data.");
       const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buffer)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -153,8 +153,8 @@ const fmtM=v=>v===null?"Not entered":fixed(v,3)+" m";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const metrics=(pairs)=>`<dl class="xy-metrics">${pairs.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
 function resultHTML(r,mode){
-  const dd=metrics([["Longitude (DD)",fixed(r.longitude,8)+"°"],["Latitude (DD)",fixed(r.latitude,8)+"°"],["Global elevation · ETRS89 ellipsoid",fmtM(r.ellipsoidalHeight)]]);
-  const dms=metrics([["Longitude (DMS)",toDMS(r.longitude,"longitude")],["Latitude (DMS)",toDMS(r.latitude,"latitude")],["Global elevation · ETRS89 ellipsoid",fmtM(r.ellipsoidalHeight)]]);
+  const dd=metrics([["Latitude (DD)",fixed(r.latitude,8)+"°"],["Longitude (DD)",fixed(r.longitude,8)+"°"],["Global elevation · ETRS89 ellipsoid",fmtM(r.ellipsoidalHeight)]]);
+  const dms=metrics([["Latitude (DMS)",toDMS(r.latitude,"latitude")],["Longitude (DMS)",toDMS(r.longitude,"longitude")],["Global elevation · ETRS89 ellipsoid",fmtM(r.ellipsoidalHeight)]]);
   const xyz=metrics([["Easting (X)",fmtM(r.easting)],["Northing (Y)",fmtM(r.northing)],["Elevation (Z) · "+r.datum,fmtM(r.elevation)]]);
   const datum=`<p class="xy-note"><strong>Vertical datum:</strong> ${esc(r.datum)} · OSGM15 geoid separation: <strong>${fmtM(r.geoid)}</strong>.</p>`;
   const map="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(fixed(r.latitude,8)+","+fixed(r.longitude,8));
@@ -164,7 +164,7 @@ function resultHTML(r,mode){
 }
 function copyText(r,format){
   if(format==="xyz")return `British National Grid (OSGB36; OSTN15)\nEasting (m): ${fixed(r.easting,3)}\nNorthing (m): ${fixed(r.northing,3)}\nElevation (m, ${r.datum}): ${r.elevation===null?"Not entered":fixed(r.elevation,3)}`;
-  return `ETRS89 (GRS80; OSTN15/OSGM15)\nLongitude: ${format==="dms"?toDMS(r.longitude,"longitude"):fixed(r.longitude,8)}\nLatitude: ${format==="dms"?toDMS(r.latitude,"latitude"):fixed(r.latitude,8)}\nEllipsoidal height (m): ${r.ellipsoidalHeight===null?"Not entered":fixed(r.ellipsoidalHeight,3)}`;
+  return `ETRS89 (GRS80; OSTN15/OSGM15)\nLatitude: ${format==="dms"?toDMS(r.latitude,"latitude"):fixed(r.latitude,8)}\nLongitude: ${format==="dms"?toDMS(r.longitude,"longitude"):fixed(r.longitude,8)}\nEllipsoidal height (m): ${r.ellipsoidalHeight===null?"Not entered":fixed(r.ellipsoidalHeight,3)}`;
 }
 const style=`
 .xy-wrap{display:grid;gap:16px;min-width:0;color:#17251d}
@@ -218,8 +218,8 @@ export function mountXYZConverter(target,{onBack,gridLoader=loadGrid}={}){
     </div><p class="xy-note">Enter the actual surveyed level in the selected vertical datum, normally ODN (AOD) on mainland Great Britain. Leave Z blank for horizontal conversion only. Do not enter an arbitrary site datum.</p><div class="xy-actions"><button type="submit" class="btn primary">Convert Coordinates</button><button type="button" class="btn secondary" data-reset>Clear / Reset</button></div></form>
     <p class="xy-error" role="alert" data-error hidden></p><p class="xy-note" role="status" data-status></p><section class="xy-results" aria-live="polite" data-results hidden></section></section>
     <section class="xy-panel" data-panel="reverse" hidden><h3>Input – ETRS89 geographic coordinates</h3><form data-form="reverse" novalidate><div class="xy-fields">
-    ${field("longitude","Longitude – decimal degrees","e.g. -0.11992557",true)}
     ${field("latitude","Latitude – decimal degrees","e.g. 51.48936565",true)}
+    ${field("longitude","Longitude – decimal degrees","e.g. -0.11992557",true)}
     ${field("ellipsoidalHeight","Global ellipsoidal height – metres (optional)","e.g. 66.057")}
     </div><p class="xy-note">Use negative longitude west of Greenwich. Height must be relative to the ETRS89 / GRS80 ellipsoid, not a map altitude or height above sea level. Leave height blank for horizontal conversion only.</p><div class="xy-actions"><button type="submit" class="btn primary">Convert Coordinates</button><button type="button" class="btn secondary" data-reset>Clear / Reset</button></div></form>
     <p class="xy-error" role="alert" data-error hidden></p><p class="xy-note" role="status" data-status></p><section class="xy-results" aria-live="polite" data-results hidden></section></section>
