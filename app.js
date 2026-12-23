@@ -8,7 +8,7 @@ import { mountSiteRegister } from "./modules/site-register.js?v=83.48";
 import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js?v=83.56";
 import { mountExcavationInspections, readExcavationTasks, readExcavationActions, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.54";
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
-import { mountDrainageCalculator } from "./modules/drainage-calculator.js?v=83.58";
+import { mountDrainageCalculator } from "./modules/drainage-calculator.js?v=83.59";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 import { installResponsiveTables, bindResponsiveMenu } from "./modules/responsive-layout.js?v=83.54";
 installResponsiveTables(document.body);
@@ -179,7 +179,7 @@ const fixedModuleAccess = (role, key) => {
   if (key === "dashboard") return true;
   if (key === "user_management") return ["Super Admin","Admin"].includes(role);
   if (key === "plant_management") return ["Super Admin","Admin","Plant","Manager"].includes(role);
-  if (key === "site_register" || key === "drainage_calculator") return ROLES.includes(role);
+  if (key === "site_register") return ROLES.includes(role);
   if (key === "hire_company_register" || key === "personal_notes") return ROLES.includes(role) && role !== "Operator";
   if (key === "site_inspections") return canCompleteWeeklySiteInspection(role) || canReviewWeeklySiteInspection(role);
   return null;
@@ -801,7 +801,7 @@ async function editRolePermissions(users) {
     if(!confirm(reset?`Save defaults for ${role} and remove personal overrides for all current ${role} users? This will replace their personalised module access.`:`Save the default module access for ${role}? Existing personalised overrides will be retained.`))return;
     saving=true;submit.disabled=true;roleSelect.disabled=true; error.textContent="Saving…";
     try{
-      const {error:err}=await supabase.rpc("dgs_save_role_permissions_v835",{p_role:role,p_permissions:editableModules.map(([app_key])=>({app_key,allowed:fixedModuleAccess(role,app_key)??values.has(app_key)})),p_clear_overrides:reset});
+      const {error:err}=await supabase.rpc("dgs_save_role_permissions_v8359",{p_role:role,p_permissions:editableModules.map(([app_key])=>({app_key,allowed:fixedModuleAccess(role,app_key)??values.has(app_key)})),p_clear_overrides:reset});
       if(err)throw err;
       overlay.remove();notify("Role permissions saved. Users will see changes when they refresh or sign in again.");try{permissions=await getPermissions();await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
     }catch(err){error.textContent=err.message;}
@@ -855,7 +855,7 @@ async function editUser(user) {
     const values=editableModules.filter(([key])=>fixedModuleAccess(role,key)===null&&["allow","deny"].includes(overrides[key])).map(([app_key])=>({app_key,allowed:overrides[app_key]==="allow"}));
     saving=true;submit.disabled=true;error.textContent="Saving…";
     try{
-      const {error:err}=await supabase.rpc("dgs_save_user_permissions_v835",{p_user_id:user.id,p_role:role,p_full_name:String(fd.get("full_name")),p_company:String(fd.get("company")),p_permissions:values});
+      const {error:err}=await supabase.rpc("dgs_save_user_permissions_v8359",{p_user_id:user.id,p_role:role,p_full_name:String(fd.get("full_name")),p_company:String(fd.get("company")),p_permissions:values});
       if(err)throw err;
       overlay.remove();
       try{if(user.id===profile.id){profile=await getProfile(profile.id);permissions=await getPermissions();}await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
@@ -1244,7 +1244,7 @@ function canvasHasInk(canvas){const d=canvas.getContext("2d").getImageData(0,0,c
 function signatureBlob(canvas){return new Promise(resolve=>canvas.toBlob(resolve,"image/png"));}
 
 function openDrainageCalculator(){
-  if(!profile || profile.status!=="active" || !fixedModuleAccess(profile.role,"drainage_calculator"))return notify("You do not have access to the Drainage Calculator.");
+  if(!profile || profile.status!=="active" || permissions.drainage_calculator!==true)return notify("You do not have access to the Drainage Calculator.");
   currentSection="drainage_calculator";
   shell('<section class="card"><div id="drainage-calculator-host"></div></section>',"Drainage Calculator");
   plantForm?.destroy?.();plantForm=null;
