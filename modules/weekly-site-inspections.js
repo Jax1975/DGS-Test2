@@ -19,9 +19,9 @@ export const WEEKLY_SITE_CHECKS = [
 ];
 
 export const WEEKLY_SITE_INSPECTION_LABEL = "Supervisor Site Inspection";
-export const canCompleteWeeklySiteInspection = role => ["Manager","Supervisor"].includes(role);
+export const canCompleteWeeklySiteInspection = role => ["Manager", "Ops Manager","Supervisor"].includes(role);
 export const canReviewWeeklySiteInspection = role => ["Super Admin","Admin","Health & Safety"].includes(role);
-export const canReceiveWeeklySiteAction = role => ["Manager","Supervisor","Health & Safety"].includes(role);
+export const canReceiveWeeklySiteAction = role => ["Manager", "Ops Manager","Supervisor","Health & Safety"].includes(role);
 export const WEEKLY_CLEARANCE_REASONS = Object.freeze({site_closed:"Site closed",not_operational:"Not operational",other:"Other reason"});
 // Preserve the existing text audit field and its 2,000-character limit.
 export function weeklyClearanceReason(category,comment=""){
@@ -350,7 +350,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
         ${plural?`<p class="wsi-clear-total">Confirm the selected sites and dates:</p><ul class="wsi-clear-sites">${tasks.map(t=>`<li>${taskDescription(t)}</li>`).join("")}</ul>`:taskDescription(tasks[0])}
         <label class="wsi-field">Reason for clearing<select name="category" required><option value="">Select a reason…</option>${Object.entries(WEEKLY_CLEARANCE_REASONS).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join("")}</select></label>
         <label class="wsi-field"><span data-clear-comment-label>Additional comment (optional)</span><textarea name="comment" rows="3" maxlength="2000" placeholder="Add any details if needed"></textarea></label>
-        <p class="wsi-clear-warning">${plural?`The same reason and comment will be applied to all ${total} selected tasks.`:"This clears this weekly inspection task."} The selected ${plural?"tasks will":"task will"} be removed from all Managers’ and Supervisors’ To Do lists and recorded as cleared – not inspected, rather than completed.</p>
+        <p class="wsi-clear-warning">${plural?`The same reason and comment will be applied to all ${total} selected tasks.`:"This clears this weekly inspection task."} The selected ${plural?"tasks will":"task will"} be removed from all Managers’, Ops Managers’ and Supervisors’ To Do lists and recorded as cleared – not inspected, rather than completed.</p>
         <p class="wsi-clear-status" data-clear-status role="status" aria-live="polite"></p>
         <div class="wsi-actions"><button type="button" class="wsi-btn secondary" data-clear-cancel>Cancel</button><button type="submit" class="wsi-btn danger">${plural?`Clear ${total} tasks`:"Clear task"}</button></div>
       </form>`;
@@ -408,7 +408,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
             renderList(`${confirmed} of ${total} tasks confirmed cleared. Could not confirm clearance for ${failure.task.site_name} (due ${dateText(failure.task.due_date)}): ${failure.message}. ${details}${unattempted? ` ${unattempted} further task(s) were not attempted.`:""} ${remaining} of the selected tasks remain outstanding. Review the list before retrying.`,true);
           }else{
             closeClearDialog(false);saving=false;
-            renderList(plural?`${confirmed} inspection tasks cleared for all Managers and Supervisors.`:"Task cleared for all Managers and Supervisors.");
+            renderList(plural?`${confirmed} inspection tasks cleared for all Managers, Ops Managers and Supervisors.`:"Task cleared for all Managers, Ops Managers and Supervisors.");
           }
         }catch(refreshError){
           if(destroyed)return;
@@ -503,7 +503,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
           const select=form.elements[`assignee${i}`];
           select.innerHTML='<option value="">Select a user</option>'+directory.map(u=>`<option value="${esc(u.id)}">${esc(u.display_name)} — ${esc(u.role)}</option>`).join("");
         }
-        status.textContent=directoryReady?"Choose an active Manager, Supervisor or Health & Safety user.":"No eligible active users found.";
+        status.textContent=directoryReady?"Choose an active Manager, Ops Manager, Supervisor or Health & Safety user.":"No eligible active users found.";
         retry.hidden=directoryReady;
       }catch(e){if(!destroyed&&form.isConnected){directoryReady=false;status.textContent="Could not load eligible users: "+e.message;retry.hidden=false;}}
       finally{directoryLoading=false;if(!destroyed&&form.isConnected)updateRequired();}

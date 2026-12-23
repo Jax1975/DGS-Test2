@@ -5,7 +5,7 @@ export function mountSiteRegister(target, { supabase, profile, onBack } = {}) {
   if (!root) throw new Error('Site Register mount target not found');
   const canArchive = ['Super Admin', 'Admin'].includes(profile?.role);
   const canEdit = canArchive || profile?.role === 'Plant';
-  if (!supabase || !profile || profile.status !== 'active' || !['Super Admin','Admin','Commercial','Estimating','Plant','Manager','Supervisor','Cabin Team','Engineer','Operator','office','Design Team','Client','Health & Safety'].includes(profile.role)) {
+  if (!supabase || !profile || profile.status !== 'active' || !['Super Admin','Admin','Commercial','Estimating','Plant','Manager', 'Ops Manager','Supervisor','Cabin Team','Engineer','Operator','office','Design Team','Client','Health & Safety'].includes(profile.role)) {
     throw new Error('You do not have permission to access the Site Register.');
   }
   // Read-only roles may share the saved details, except Operators.
