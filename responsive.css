@@ -1,0 +1,235 @@
+/* DGS V83.54. Responsive screen presentation only; leave desktop and print
+   layouts intact. Selectors deliberately cover module-scoped injected CSS. */
+#app .sidebar .dgs-module-toggle { display:none !important; }
+
+@media screen and (max-width:1100px) {
+  #app { width:100%; min-width:0; }
+  #app .app-layout {
+    grid-template-columns:minmax(0,1fr) !important;
+    width:100%; min-width:0; max-width:100%;
+  }
+  #app .topbar {
+    flex-direction:row; flex-wrap:wrap; align-items:center;
+    padding:10px 16px; gap:8px 14px; width:100%; min-width:0;
+  }
+  #app .topbar-brand { gap:9px; min-width:0; }
+  #app .header-logo { width:44px;height:44px;flex-basis:44px; }
+  #app .topbar-actions { width:auto;max-width:100%;min-width:0;flex-wrap:wrap;gap:8px; }
+  #app .signed-in { min-width:0;overflow-wrap:anywhere; }
+  #app .sidebar {
+    display:grid !important; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:8px; padding:10px 16px !important; min-height:0 !important;
+    width:100%; min-width:0; max-width:100%; overflow:visible !important;
+    border-right:0 !important; border-bottom:1px solid #285743;
+  }
+  #app .sidebar .dashboard-nav,
+  #app .sidebar .dgs-module-toggle {
+    display:flex !important; align-items:center; justify-content:space-between;
+    margin:0 !important; width:100% !important; min-width:0; min-height:48px !important;
+    font-size:15px !important; font-weight:700; white-space:normal !important;
+    overflow-wrap:anywhere; padding:10px 12px !important;
+    border:1px solid #648a75 !important;
+  }
+  #app .sidebar .dgs-module-toggle::after { content:"▾";margin-left:8px;font-size:18px;flex:none; }
+  #app .sidebar .dgs-module-toggle[aria-expanded="true"]::after { content:"▴"; }
+  #app .sidebar .dgs-module-toggle[aria-expanded="true"] {background:#1a573e;}
+  /* Keep the desktop heading as the navigation accessible name. */
+  #app .sidebar .sidebar-modules-label { position:absolute !important; width:1px !important;height:1px!important; padding:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap!important; }
+  #app .sidebar .sidebar-modules { display:none !important; grid-column:1/-1; min-width:0;overflow:visible!important;padding:0!important; }
+  #app .sidebar.dgs-menu-open .sidebar-modules { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr));gap:7px!important; }
+  #app .sidebar .sidebar-modules .nav-item { width:100%!important;min-width:0;white-space:normal!important;min-height:44px!important;margin:0;line-height:1.35;overflow-wrap:anywhere; }
+  #app .app-layout .page { width:100%;min-width:0;max-width:1100px;margin:14px auto;padding:0 16px; }
+  #app .page-heading h1 { font-size:clamp(22px,3.5vw,28px);line-height:1.2;overflow-wrap:anywhere; }
+  #app .page-heading :is(p,h1) { overflow-wrap:anywhere; }
+  #app .auth { width:min(420px,calc(100% - 24px)); max-width:420px; margin:clamp(12px,5vh,48px) auto; }
+  #app .auth .login-logo { width:clamp(94px,22vw,138px);height:clamp(94px,22vw,138px); }
+
+  /* Intrinsic sizing: prevent the minimum width of long selects, dates,
+     pasted URLs or a grid child from expanding the entire workspace. */
+  :is(#app,dialog,.modal,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay,.dgs-puwer-photo-overlay)
+    :is(main,section,article,fieldset,form,details,summary,label,legend,
+      .card,.field,.filters,.form-grid,.permission-grid,.permission-item,.app-tile,.task-row,.user-row,.row-actions,
+      .pr-wrap,.pr-card,.pr-grid,.pr-filters,.pr-hire-field,.pr-hire-control,.pr-toolbar,.pr-tabs,.pr-actions,
+      .sr-wrap,.sr-card,.sr-form,.sr-grid,.sr-contact,.hc-wrap,.hc-card,.hc-grid,.hc-searches,.hc-distance-controls,.hc-contact,.hc-depot,
+      .pd-wrap,.pd-card,.pd-grid,.pd-field,.pc-module,.pc-card,.pc-grid,.pc-check,.pc-defect-extra,
+      .wsi,.wsi-box,.wsi-grid,.wsi-filter-grid,.wsi-field,.wsi-row,.wsi-check,.wsi-action-card,
+      .ei-wrap,.ei-panel,.ei-record,.ei-grid,.ei-filter,.ei-report-filters,.ei-details,.ei-row,.ei-field,
+      .pn,.pn-panel,.pn-grid,.pn-field,.pn-row,.ped-section,.ped-grid,.ped-field,.ped-row,.ped-info-row,
+      .pec-block,.pec-grid,.pec-diff,.pec-list) {
+    min-width:0 !important;max-width:100%;overflow-wrap:anywhere;
+  }
+  :is(#app,dialog,.modal,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay,.dgs-puwer-photo-overlay)
+    :is(img,canvas,video,iframe) { max-width:100% !important; }
+  :is(#app,dialog,.modal,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay)
+    :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=file],[type=range]),select,textarea) {
+    box-sizing:border-box;min-width:0!important;max-width:100%!important;
+    font-size:16px !important; /* iOS: prevents automatic input-focus zoom. */
+  }
+  :is(#app,dialog,.modal,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay)
+    :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=file],[type=range]),select) {
+    min-height:44px !important;
+  }
+  :is(#app,dialog,.modal,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay)
+    :is(input[type=file]) { max-width:100%!important;min-width:0;font-size:16px!important; }
+  :is(#app,dialog,.modal,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay)
+    :is(input[type=checkbox],input[type=radio]) { width:20px!important;height:20px!important;flex:none;accent-color:#168447; }
+  :is(#app,dialog,.modal,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay,.dgs-puwer-photo-overlay)
+    :is(button:not(.ei-photo-preview,.pn-photo-preview),.pc-choice span,.wsi-option,.ei-qopts label,
+      .pc-photo-actions .pc-file-label,.wsi-photo-picker,.ei-photo-picker,.pn-photo-picker) {
+    min-height:44px !important;max-width:100%;white-space:normal!important;overflow-wrap:anywhere;
+    touch-action:manipulation;line-height:1.35;
+  }
+  :is(#app,dialog,.modal,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay) button { flex-shrink:1; }
+  :is(#app,dialog,.modal,.pr-modal) :is(.pc-choice span,.wsi-option,.ei-qopts label) { display:flex;align-items:center;justify-content:center; }
+  :is(#app,dialog,.modal,.pr-modal) :is(.pc-choice-row,.pc-actions,.wsi-options,.ei-qopts,.modal-actions,.section-heading,.sr-form,
+    .row-actions,.pd-actions,.pd-tabs,.pr-actions,.pr-tabs,.hc-actions,.hc-tabs,.wsi-actions,.ei-actions,.pn-actions,.ped-actions,.pec-actions,
+    .pn-footer,.ped-savebar,.sr-detail-actions,.ped-head,.pec-head,.sr-toolbar,.hc-toolbar,.pr-toolbar,.pd-head,.wsi-toolbar,.ei-toolbar,.pn-toolbar) {
+    flex-wrap:wrap;gap:8px;min-width:0;max-width:100%;
+  }
+  :is(.section-heading,.pr-toolbar,.sr-toolbar,.hc-toolbar,.pd-head,.wsi-toolbar,.ei-toolbar,.pn-toolbar,.ped-head,.pec-head,
+    .task-row,.app-tile,.user-row,.wsi-row,.pn-row) > * { min-width:0;max-width:100%;overflow-wrap:anywhere; }
+  #app .pr-grid input:not([type=hidden]),#app .pr-grid select,
+  .pr-modal .pr-grid input:not([type=hidden]),.pr-modal .pr-grid select {
+    height:44px !important;min-height:44px!important;max-height:none!important;
+  }
+  #app .pd-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)) !important;}
+  #app .pr-filters,#app .pr-grid,#app .wsi-filter-grid {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)) !important;
+  }
+  #app .pc-choice-row {flex-wrap:wrap;}
+  #app :is(.pc-choice,.wsi-option,.ei-qopts label) { flex-shrink:0; }
+  #app :is(.pc-photo-list,.wsi-photos,.ei-photos,.pn-photos) {max-width:100%;min-width:0;}
+  #app :is(.wsi-photos,.ei-photos,.pn-photos) {grid-template-columns:repeat(auto-fill,minmax(min(100%,135px),1fr)) !important;}
+  #app :is(.wsi-signature,.ei-sign),#app canvas[data-attendee-signature],#tbt-signature-host canvas {touch-action:none;}
+  #app .sr-form label {flex:1 1 220px;min-width:0!important;}
+  #app .sr-form input {width:100%;}
+  #app .hc-distance-controls {grid-template-columns:repeat(2,minmax(0,1fr)) !important;}
+  #app .hc-distance-actions {grid-column:1/-1;}
+  #app .hc-searches {grid-template-columns:repeat(2,minmax(0,1fr)) !important;}
+  #app .hc-searches .hc-search:last-child {grid-column:1/-1;}
+  #app :is(.status,.pn-badge,.wsi-pill,.ei-badge,.pd-outcome) {white-space:normal;overflow-wrap:anywhere;max-width:100%;}
+  #app :is(.table-wrap,.pr-table-wrap,.sr-table-wrap,.hc-table-wrap,.pd-table-wrap,.wsi-history-scroll,.ei-table-wrap,.ped-table-wrap),
+  :is(dialog,.modal,.dgs-puwer-signoff-overlay) :is(.table-wrap,.pr-table-wrap,.sr-table-wrap,.hc-table-wrap,.pd-table-wrap,.wsi-history-scroll,.ei-table-wrap,.ped-table-wrap) {
+    width:100%;min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;
+  }
+
+  /* Dialogs must scroll WITH the on-screen keyboard or in landscape. */
+  :is(dialog.sr-dialog,dialog.hc-dialog,dialog.ped-dialog,dialog.pec-dialog,dialog.ei-photo-dialog,dialog.pn-dialog) {
+    box-sizing:border-box;max-width:calc(100% - 16px)!important;
+    max-height:calc(100vh - 16px)!important;max-height:calc(100dvh - 16px)!important;overflow:auto!important;
+    overscroll-behavior:contain;
+  }
+  :is(.modal-backdrop,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay,.dgs-puwer-photo-overlay) {
+    box-sizing:border-box;padding:8px!important;overflow:auto!important;align-items:flex-start!important;
+    overscroll-behavior:contain;
+  }
+  :is(.modal-backdrop,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay,.dgs-puwer-photo-overlay) > :is(section,div) {
+    box-sizing:border-box;min-width:0;max-width:100%!important;width:100%;
+    max-height:calc(100vh - 16px)!important;max-height:calc(100dvh - 16px)!important;overflow:auto!important;
+    margin:auto!important;
+  }
+  .dgs-puwer-photo-overlay img {max-height:min(62vh,62dvh)!important;object-fit:contain;}
+  .dgs-puwer-photo-overlay > div {overflow:auto!important;}
+  .dgs-puwer-photo-overlay button {flex-shrink:1;}
+  .dgs-tbt-overlay .btn {margin:4px 0;}
+}
+
+/* Phone/portrait tablet: compact, labelled cards for simple data tables.
+   Added labels are presentation-only; report selection controls remain live. */
+@media screen and (max-width:900px) {
+  table.dgs-mobile-table {
+    display:block!important; width:100%!important;min-width:0!important;max-width:100%!important;
+    table-layout:auto!important;border:0!important; font-size:14px!important;position:relative;
+  }
+  table.dgs-mobile-table colgroup {display:none!important;}
+  table.dgs-mobile-table > thead {
+    display:block!important;position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;
+    overflow:hidden!important;white-space:nowrap!important;padding:0!important;margin:-1px!important;border:0!important;
+  }
+  table.dgs-mobile-table.dgs-table-with-controls > thead {
+    position:static!important;clip-path:none;width:100%!important;height:auto!important;overflow:visible!important;
+    white-space:normal!important;margin:0 0 8px!important;
+  }
+  table.dgs-table-with-controls > thead > tr {display:block!important;min-width:0;}
+  table.dgs-table-with-controls > thead > tr > th:not(.dgs-header-control) {
+    position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;
+    overflow:hidden!important;padding:0!important;margin:-1px!important;border:0!important;white-space:nowrap!important;
+  }
+  table.dgs-table-with-controls th.dgs-header-control {
+    display:block!important;width:100%!important;min-height:44px;padding:9px!important;
+    border:1px solid #d5e1d9!important;border-radius:7px;white-space:normal!important;
+  }
+  table.dgs-table-with-controls th.dgs-header-control label {
+    display:flex!important;align-items:center;gap:9px;white-space:normal!important;min-height:28px;cursor:pointer;
+  }
+  table.dgs-mobile-table > tbody {display:block!important;width:100%!important;min-width:0;}
+  table.dgs-mobile-table > tbody > tr {
+    display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px;
+    width:100%!important;min-width:0;padding:10px 12px!important;margin:0 0 9px!important;
+    border:1px solid #d5e1d9!important;border-radius:9px;background:#fff;
+  }
+  table.dgs-mobile-table > tbody > tr > :is(td,th) {
+    display:block!important;width:auto!important;min-width:0!important;max-width:100%!important;
+    text-align:left!important;border:0!important;padding:5px 0!important;white-space:normal!important;
+    overflow-wrap:anywhere;font-size:14px!important;vertical-align:top;
+  }
+  table.dgs-mobile-table > tbody > tr > .dgs-cell-wide {grid-column:1/-1;}
+  table.dgs-mobile-table > tbody > tr > :is(td,th)::before {
+    display:block;content:attr(data-dgs-label);color:#52665a;font-size:12px;font-weight:700;line-height:1.35;margin:0 0 3px;
+  }
+  table.dgs-mobile-table > tbody > tr > .dgs-cell-empty::before {display:none;}
+  table.dgs-mobile-table > tbody > tr > .dgs-cell-select {
+    display:flex!important;align-items:center;gap:10px;padding:7px 0!important;min-height:35px;
+  }
+  table.dgs-mobile-table > tbody > tr > .dgs-cell-select::before {margin:0;}
+  table.dgs-mobile-table :is(.row-actions,.pr-actions,.sr-detail-actions,.hc-actions,.pd-actions,.ped-actions) {
+    justify-content:flex-start!important;margin:0!important;flex-wrap:wrap;
+  }
+  table.dgs-mobile-table .ped-doc-name {max-width:none!important;}
+}
+
+@media screen and (max-width:650px) {
+  #app .topbar {padding:8px 12px;gap:6px 12px;}
+  #app .topbar-brand strong {font-size:17px;}
+  #app .topbar-actions {justify-content:space-between;flex:1 1 auto;}
+  #app .topbar-actions .signed-in {font-size:13px;flex:1 1 80px;}
+  #app .sidebar {padding:8px 10px!important;}
+  #app .sidebar.dgs-menu-open .sidebar-modules {grid-template-columns:minmax(0,1fr);}
+  #app .app-layout .page {margin:10px auto;padding:0 9px;}
+  #app .page-heading {padding:4px 2px 5px;}
+  #app .page-heading p {margin:5px 0 8px;}
+  #app .eyebrow {font-size:10px;}
+  #app .card:not(.auth),.modal.card {padding:11px!important;margin:10px 0;}
+  #app .auth {padding:20px;margin:12px auto;}
+  #app .card h2 {font-size:18px;}
+  #app :is(.form-grid,.filters,.permission-grid,.pd-grid,.pc-grid,.pr-grid,.pr-filters,.sr-grid,.hc-grid,.hc-searches,.hc-details,.hc-distance-controls,
+    .wsi-grid,.wsi-filter-grid,.ei-grid,.ei-filter,.ei-report-filters,.ei-details,.pn-grid),
+  :is(dialog,.modal,.pr-modal) :is(.form-grid,.filters,.permission-grid,.pr-grid,.sr-grid,.hc-grid,.hc-details,.ped-grid,.ped-info-row,.pec-grid,.pec-diff) {
+    grid-template-columns:minmax(0,1fr)!important;gap:9px;
+  }
+  #app .pc-module {padding:0!important;}
+  #app :is(.pd-card,.pc-card,.pr-card,.sr-card,.hc-card,.wsi-box,.ei-panel,.ei-record,.pn-panel) {padding:10px!important;}
+  #app :is(.pr-wrap,.sr-wrap,.hc-wrap,.wsi,.ei-wrap,.pn) {gap:10px;}
+  #app :is(.section-heading,.pd-head,.pr-toolbar,.sr-toolbar,.hc-toolbar,.wsi-toolbar,.ei-toolbar,.pn-toolbar) {align-items:flex-start;}
+  #app :is(.task-row,.app-tile,.user-row,.pn-row) {flex-direction:column;align-items:flex-start;gap:9px;}
+  #app .ei-wrap :is(.ei-row,.ei-register-row) {grid-template-columns:minmax(0,1fr)!important;align-items:start;}
+  #app .ei-register-row>.ei-actions {justify-content:flex-start!important;}
+  #app .pc-choice-row {justify-content:flex-start;}
+  #app :is(.pr-hire-menu) {max-height:min(200px,40dvh);}
+  #app :is(.wsi-actions,.ei-actions,.pn-actions,.row-actions,.pr-actions,.hc-actions,.pd-actions,.sr-detail-actions) {justify-content:flex-start;}
+  :is(dialog.sr-dialog,dialog.hc-dialog,dialog.ped-dialog,dialog.pec-dialog) {padding:12px!important;}
+  :is(dialog.ped-dialog,dialog.pec-dialog) :is(.ped-collapse-body,.pec-block) {padding:10px;}
+  dialog.ped-dialog .ped-general-grid {grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px;}
+  dialog.ped-dialog .ped-general-site {grid-column:1/-1!important;}
+  dialog.ped-dialog .ped-collapse > summary {min-height:44px;padding:11px;}
+  :is(.modal-backdrop,.pr-modal,.dgs-tbt-overlay,.dgs-puwer-signoff-overlay) > :is(section,div) {padding:12px!important;}
+  #app .sr-form {flex-direction:column;align-items:stretch!important;}
+  #app .sr-form label {flex-basis:auto;}
+  #app :is(.pc-photo-actions,.wsi-photo-actions,.ei-photo-actions,.pn-photo-actions) {gap:7px;flex-wrap:wrap;}
+}
+@media screen and (max-width:355px) {
+  #app .sidebar {grid-template-columns:minmax(0,1fr);}
+  #app .sidebar .sidebar-modules {grid-column:1/-1;}
+  table.dgs-mobile-table > tbody > tr {grid-template-columns:minmax(0,1fr);}
+  dialog.ped-dialog .ped-general-grid {grid-template-columns:minmax(0,1fr)!important;}
+}
