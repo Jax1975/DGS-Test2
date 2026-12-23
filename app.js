@@ -10,6 +10,7 @@ import { mountExcavationInspections, readExcavationTasks, readExcavationActions,
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
 import { mountDrainageCalculator } from "./modules/drainage-calculator.js?v=83.59";
 import { mountClientSheqReport } from "./modules/client-sheq-report.js?v=83.64";
+import { mountXYZConverter } from "./modules/xyz-converter.js?v=83.65";
 import { mountSpreadCheck } from "./modules/spread-check.js?v=83.63";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 import { installResponsiveTables, bindResponsiveMenu } from "./modules/responsive-layout.js?v=83.54";
@@ -172,7 +173,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 const ROLES = sortedDropdown(["Super Admin","Admin","Commercial","Estimating","Plant","Manager", "Ops Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"]);
 const APP_LIST = [
   ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Register"],["site_register","Site Register"],["hire_company_register","Hire/Supply Chain Company"],
-  ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Supervisor Site Inspection"],["excavation_inspections","Excavation Inspection"],["personal_notes","Notes & Reminders"],["drainage_calculator","Drainage Calculator"],["spread_check","Spread Check"],["client_sheq_report","Client SHEQ Report"],
+  ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Supervisor Site Inspection"],["excavation_inspections","Excavation Inspection"],["personal_notes","Notes & Reminders"],["drainage_calculator","Drainage Calculator"],["spread_check","Spread Check"],["client_sheq_report","Client SHEQ Report"],["xyz_converter","XYZ to Long/Lat/Elevation"],
   ["health_safety","Health & Safety"],["risk_assessments","Risk Assessments"],["permit_to_dig","Permit to Dig"],
   ["commercial","Commercial"],["estimating","Estimating"],["design","Design"],
   ["documents","Document Management"],["training","Training & Competency"],["handbook","Company Handbook"],["toolbox_talks","Toolbox Talks"],["user_management","User Management"]
@@ -329,6 +330,7 @@ async function navigate(section) {
   if (section === "drainage_calculator") return openDrainageCalculator();
   if (section === "client_sheq_report") return openClientSheqReport();
   if (section === "spread_check") return openSpreadCheck();
+  if (section === "xyz_converter") return openXYZConverter();
   if (section === "handbook") return handbookModule();
   if (section === "toolbox_talks") return toolboxTalksModule();
   const label = APP_LIST.find(x => x[0] === section)?.[1] || section;
@@ -853,7 +855,7 @@ async function editRolePermissions(users) {
     const selects=[...host.querySelectorAll("[data-bulk-module]")];selects.forEach(el=>el.disabled=true);
     error.textContent="Saving…";
     try{
-      const {error:err}=await supabase.rpc("dgs_save_role_permissions_bulk_v8364",{p_roles:roles,p_changes,p_clear_overrides:reset});
+      const {error:err}=await supabase.rpc("dgs_save_role_permissions_bulk_v8365",{p_roles:roles,p_changes,p_clear_overrides:reset});
       if(err)throw err;
       overlay.remove();notify(`Role permissions saved for ${roles.length} role(s). Users will see changes when they refresh or sign in again.`);
       try{permissions=await getPermissions();await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
@@ -908,7 +910,7 @@ async function editUser(user) {
     const values=editableModules.filter(([key])=>fixedModuleAccess(role,key)===null&&["allow","deny"].includes(overrides[key])).map(([app_key])=>({app_key,allowed:overrides[app_key]==="allow"}));
     saving=true;submit.disabled=true;error.textContent="Saving…";
     try{
-      const {error:err}=await supabase.rpc("dgs_save_user_permissions_v8364",{p_user_id:user.id,p_role:role,p_full_name:String(fd.get("full_name")),p_company:String(fd.get("company")),p_permissions:values});
+      const {error:err}=await supabase.rpc("dgs_save_user_permissions_v8365",{p_user_id:user.id,p_role:role,p_full_name:String(fd.get("full_name")),p_company:String(fd.get("company")),p_permissions:values});
       if(err)throw err;
       overlay.remove();
       try{if(user.id===profile.id){profile=await getProfile(profile.id);permissions=await getPermissions();}await userManagement();}catch(refreshError){notify("Saved, but the workspace could not refresh: "+refreshError.message);}
@@ -1302,6 +1304,14 @@ function openClientSheqReport(){
   shell('<section class="card"><div id="client-sheq-host"></div></section>',"Client SHEQ Report");
   plantForm?.destroy?.();plantForm=null;
   mountClientSheqReport("#client-sheq-host",{supabase,profile,permissions,edge,pdfApi:{PDFDocument,StandardFonts,rgb},onBack:()=>navigate("dashboard")});
+}
+
+function openXYZConverter(){
+  if(!profile || profile.status!=="active" || permissions.xyz_converter!==true)return notify("You do not have access to XYZ to Long/Lat/Elevation.");
+  currentSection="xyz_converter";
+  shell('<section class="card"><div id="xyz-converter-host"></div></section>',"XYZ to Long/Lat/Elevation");
+  plantForm?.destroy?.();plantForm=null;
+  mountXYZConverter("#xyz-converter-host",{onBack:()=>navigate("dashboard")});
 }
 
 function openSpreadCheck(){
