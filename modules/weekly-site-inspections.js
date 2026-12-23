@@ -95,6 +95,7 @@ const style=`
 
 
 .wsi-clear-dialog{box-sizing:border-box;width:min(490px,calc(100% - 20px));max-width:calc(100% - 20px);max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);overflow:auto;overscroll-behavior:contain;border:1px solid #b9c9bf;border-radius:12px;padding:18px;background:#fff;color:#17251d}.wsi-clear-dialog::backdrop{background:#0b211ab8}.wsi-clear-dialog h3{margin:0 0 12px}.wsi-clear-dialog form{display:grid;gap:12px;min-width:0}.wsi-clear-dialog .wsi-field{min-width:0}.wsi-clear-dialog .wsi-field input,.wsi-clear-dialog select,.wsi-clear-dialog textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.wsi-clear-dialog .wsi-clear-warning{background:#fff5f4;color:#862c26;border:1px solid #e6b8b5;border-radius:7px;padding:10px;font-size:13px;line-height:1.45;margin:0}.wsi-clear-dialog .wsi-clear-status{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.wsi-clear-dialog .wsi-clear-status:empty{display:none}.wsi-clear-dialog .wsi-actions{justify-content:flex-end;flex-wrap:wrap}.wsi-clear-dialog .wsi-btn,.wsi-clear-dialog select{min-height:44px}.wsi-clear-dialog textarea{resize:vertical;min-height:76px}.wsi-clear-dialog .wsi-clear-site{overflow-wrap:anywhere;margin:0;line-height:1.5}.wsi-clear-dialog .wsi-clear-site small{display:block;color:#52665a;font-size:13px}.wsi-clear-dialog :is(select,textarea){font-size:16px}
+.wsi-clear-selection{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;padding:8px 10px;margin:8px 0;background:#f4f7f5;border:1px solid #dbe5de;border-radius:8px}.wsi-clear-select,.wsi-clear-row-select{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;min-width:0}.wsi-clear-row-select{flex:1 1 220px;overflow-wrap:anywhere}.wsi-clear-select input,.wsi-clear-row-select input{width:20px!important;height:20px!important;flex:0 0 20px;margin:0;accent-color:#168447}.wsi-clear-row-select>span{min-width:0}.wsi-clear-sites{border:1px solid #dbe5de;border-radius:8px;margin:0;padding:0;list-style:none;max-height:32vh;overflow:auto;overscroll-behavior:contain}.wsi-clear-sites li{padding:8px 10px;border-bottom:1px solid #dbe5de}.wsi-clear-sites li:last-child{border-bottom:0}.wsi-clear-sites .wsi-clear-site small{margin-top:2px}.wsi-clear-dialog .wsi-clear-total{margin:0;font-weight:600}
 @media screen and (max-width:600px){.wsi-clear-dialog{padding:12px}.wsi-clear-dialog .wsi-actions>*{flex:1 1 auto}}
 @media(max-width:600px){.wsi-filter-grid,.wsi-grid{grid-template-columns:1fr}.wsi-box{padding:12px}.wsi-row .wsi-btn{min-height:40px}.wsi-report table{font-size:11px}.wsi-report td,.wsi-report th{padding:5px}}
 @media print{body.wsi-print-active> *:not(#wsi-print-root){display:none!important}body.wsi-print-active{background:#fff!important;color:#17251d!important}#wsi-print-root{display:block!important;background:white!important;color:#17251d!important;padding:0!important}#wsi-print-root table{width:100%;border-collapse:collapse;font-size:10pt}#wsi-print-root td,#wsi-print-root th{border:1px solid #bbb;padding:5px;text-align:left;vertical-align:top}#wsi-print-root tr{break-inside:avoid}#wsi-print-root .wsi-report+.wsi-report{break-before:page;margin-top:0}#wsi-print-root .wsi-evidence-heading{break-after:avoid}#wsi-print-root h2,#wsi-print-root h3{break-after:avoid}#wsi-print-root .wsi-photos{display:grid;grid-template-columns:1fr 1fr;gap:10px}#wsi-print-root .wsi-photos figure{break-inside:avoid}#wsi-print-root .wsi-photos img{width:100%;height:auto;max-height:260px;object-fit:contain}#wsi-print-root .wsi-report-signature{max-width:340px;max-height:110px}#wsi-print-root .wsi-pre{white-space:pre-wrap}#wsi-print-root .wsi-report-heading img{width:65px}#wsi-print-root .wsi-report-heading{display:flex;align-items:center;gap:10px}}
@@ -170,7 +171,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
   let pending=[],history=[],cleared=[],paused=[],sites=[],outstandingActions=[],actionError="",latestTask=initialTaskId,historyError="",historyLoading=false;
   const reviewDue=reviewer&&/^\d{4}-\d{2}-\d{2}$/.test(initialReviewDue||"")?initialReviewDue:null;
   let historyFilters=reviewDue?{from:daysBefore(reviewDue,4),to:reviewDue,site:"",basis:"due"}:{from:daysBefore(ukToday(),30),to:ukToday(),site:"",basis:"actual"};
-  const selectedHistory=new Set();
+  const selectedHistory=new Set(),selectedTasks=new Set();
   root.innerHTML=`<style>${style}</style><section class="wsi"><div class="wsi-toolbar"><div><h2>Supervisor Site Inspection</h2><p class="wsi-muted" style="margin:0">Weekly safety check · Available Monday, due Friday</p></div><button type="button" class="wsi-btn secondary" data-back>DGS App Dashboard</button></div><div data-content><p>Loading inspections…</p></div></section>`;
   const content=root.querySelector("[data-content]");
   const askLeave=()=>!dirty||window.confirm("Leave this inspection without submitting? Unsaved responses will be lost.");
@@ -213,25 +214,39 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
       outstandingActions=rows;
     }catch(e){actionError=e.message||"Please try again.";}
   }
+  async function loadPending(){
+    const rows=[],size=200;
+    for(let offset=0;;offset+=size){
+      const {data,error}=await supabase.from("dgs_weekly_site_inspections").select(fields).eq("status","outstanding").order("due_date",{ascending:true}).order("site_name").order("id").range(offset,offset+size-1);
+      if(error)throw error;
+      rows.push(...(data||[]));
+      if(!data||data.length<size||destroyed)return rows;
+    }
+  }
   async function load(){
     const {error}=await supabase.rpc("dgs_ensure_weekly_site_inspections_v83");
     if(error)throw error;
-    const [prs,srs]=await Promise.all([
-      supabase.from("dgs_weekly_site_inspections").select(fields).eq("status","outstanding").order("due_date",{ascending:true}).order("site_name"),
+    const [outstanding,srs]=await Promise.all([
+      loadPending(),
       supabase.from("dgs_sites").select("id,site_name,active").order("site_name")
     ]);
-    if(prs.error)throw prs.error;
-    pending=prs.data||[];
+    pending=outstanding;
+    const outstandingIds=new Set(pending.map(t=>t.id));
+    for(const id of selectedTasks)if(!outstandingIds.has(id))selectedTasks.delete(id);
     sites=(srs.data||[]).sort((a,b)=>a.site_name.localeCompare(b.site_name,"en-GB",{numeric:true,sensitivity:"base"}));
     await Promise.all([loadHistory(),loadActions()]);
     if(srs.error)historyError="Could not load the site filter: "+srs.error.message+(historyError?" · "+historyError:"");
   }
   const taskStatus=t=>t.due_date<ukToday()?"Overdue":t.due_date===ukToday()?"Due today":"Outstanding";
-  function renderList(message=""){
+  function renderList(message="",isError=false){
     if(destroyed)return;dirty=false;
-    content.innerHTML=`${message?`<p role="status" class="wsi-pill">${esc(message)}</p>`:""}
+    content.innerHTML=`${message?`<p role="${isError?"alert":"status"}" class="${isError?"wsi-error":"wsi-pill"}">${esc(message)}</p>`:""}
       <section class="wsi-box"><div class="wsi-toolbar"><h3>Outstanding weekly site inspections</h3><span class="wsi-pill waiting">${pending.length} outstanding</span></div>
-      ${pending.length?`<div class="wsi-list">${pending.map(t=>`<div class="wsi-row ${taskStatus(t)==="Overdue"?"overdue":""}"><div><b>${esc(t.site_name)}</b><div class="wsi-muted">Supervisor’s Weekly Safety Check · Due Friday ${dateText(t.due_date)}</div></div><div class="wsi-actions"><span class="wsi-pill ${taskStatus(t)==="Overdue"?"late":"waiting"}">${taskStatus(t)}</span>${writer?`<button type="button" class="wsi-btn" data-start="${esc(t.id)}">Complete inspection</button>`:reviewer?`<button type="button" class="wsi-btn danger" data-clear-task="${esc(t.id)}">Clear task</button>`:""}</div></div>`).join("")}</div>`:'<div class="wsi-empty">No outstanding weekly inspections.</div>'}</section>
+      ${reviewer&&pending.length?`<div class="wsi-clear-selection"><label class="wsi-clear-select"><input type="checkbox" data-clear-select-all> <b>Select all</b></label><div class="wsi-actions"><span class="wsi-muted" data-clear-selection-count role="status">0 selected</span><button type="button" class="wsi-btn danger" data-clear-selected disabled>Clear selected</button></div></div>`:""}
+      ${pending.length?`<div class="wsi-list">${pending.map(t=>{
+        const taskInfo=`<b>${esc(t.site_name)}</b><span class="wsi-muted" style="display:block">Supervisor’s Weekly Safety Check · Due Friday ${dateText(t.due_date)}</span>`;
+        return `<div class="wsi-row ${taskStatus(t)==="Overdue"?"overdue":""}">${reviewer?`<label class="wsi-clear-row-select"><input type="checkbox" data-clear-select-id="${esc(t.id)}" aria-label="Select ${esc(t.site_name)} due ${dateText(t.due_date)}" ${selectedTasks.has(t.id)?"checked":""}><span>${taskInfo}</span></label>`:`<div>${taskInfo}</div>`}<div class="wsi-actions"><span class="wsi-pill ${taskStatus(t)==="Overdue"?"late":"waiting"}">${taskStatus(t)}</span>${writer?`<button type="button" class="wsi-btn" data-start="${esc(t.id)}">Complete inspection</button>`:reviewer?`<button type="button" class="wsi-btn danger" data-clear-task="${esc(t.id)}">Clear task</button>`:""}</div></div>`;
+      }).join("")}</div>`:'<div class="wsi-empty">No outstanding weekly inspections.</div>'}</section>
       <section class="wsi-box"><div class="wsi-toolbar"><h3>Outstanding corrective actions</h3><span class="wsi-pill waiting">${outstandingActions.length} outstanding</span></div>
       ${actionError?`<p class="wsi-error">Could not load corrective actions: ${esc(actionError)}</p>`:outstandingActions.length?`<div class="wsi-list">${outstandingActions.map(a=>`<div class="wsi-row wsi-action-row ${a.due_date&&a.due_date<ukToday()?"overdue":""}"><div><b>${esc(a.site_name)} · Item ${esc(a.item)}</b><p class="wsi-action-info" style="margin:5px 0">${esc(a.action_text)}</p><div class="wsi-muted">Assigned to ${esc(a.assigned_name)} (${esc(a.assigned_role)})${a.due_date?" · Due "+dateText(a.due_date):""}</div></div><div class="wsi-actions"><span class="wsi-pill ${a.due_date&&a.due_date<ukToday()?"late":"waiting"}">${a.due_date&&a.due_date<ukToday()?"Overdue":"Outstanding"}</span><button type="button" class="wsi-btn" data-open-action="${esc(a.id)}">${a.assigned_to===profile.id&&canReceiveWeeklySiteAction(profile.role)?"Review / complete":"View action"}</button></div></div>`).join("")}</div>`:'<div class="wsi-empty">No outstanding corrective actions.</div>'}</section>
       <section class="wsi-box"><div class="wsi-toolbar"><h3>Inspection history</h3><span class="wsi-muted">${history.length} completed</span></div>
@@ -250,7 +265,30 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
       <h3 style="margin-top:20px">Cleared tasks</h3>
       <div class="wsi-list">${cleared.length?cleared.map(t=>`<div class="wsi-row"><div><b>${esc(t.site_name)}</b><div class="wsi-muted">Due ${dateText(t.due_date)} · Cleared by ${esc(t.cleared_name)} · ${esc(dateTimeText(t.cleared_at))}</div><p class="wsi-pre" style="margin:5px 0 0">${esc(t.clearance_reason)}</p></div><span class="wsi-pill waiting">Cleared – not inspected</span></div>`).join(""):'<div class="wsi-empty">No cleared tasks for this date range.</div>'}</div><h3 style="margin-top:20px">Paused tasks</h3><p class="wsi-note">Routine tasks on hold or due during a paused period (shown by due Friday). These are not completed inspections.</p><div class="wsi-list">${paused.length?paused.map(t=>`<div class="wsi-row"><div><b>${esc(t.site_name)}</b><div class="wsi-muted">Due ${dateText(t.due_date)}</div></div><span class="wsi-pill waiting">Paused – not inspected</span></div>`).join(""):'<div class="wsi-empty">No paused tasks for this date range.</div>'}</div></section>`;
     content.querySelectorAll("[data-start]").forEach(b=>b.onclick=()=>{const task=pending.find(t=>t.id===b.dataset.start);if(task&&writer&&!historyLoading&&!saving)renderForm(task);});
-    content.querySelectorAll("[data-clear-task]").forEach(b=>b.onclick=()=>{if(!historyLoading)clearTask(b.dataset.clearTask,b);});
+    const taskAll=content.querySelector("[data-clear-select-all]"),taskChecks=[...content.querySelectorAll("[data-clear-select-id]")],clearSelected=content.querySelector("[data-clear-selected]");
+    const updateTaskSelection=()=>{
+      if(!taskAll||!clearSelected)return;
+      const n=taskChecks.filter(c=>c.checked).length;
+      taskAll.checked=n===taskChecks.length&&n>0;
+      taskAll.indeterminate=n>0&&n<taskChecks.length;
+      content.querySelector("[data-clear-selection-count]").textContent=`${n} of ${taskChecks.length} selected`;
+      clearSelected.disabled=!n||historyLoading||saving;
+    };
+    if(taskAll&&clearSelected){
+      taskAll.onchange=()=>{
+        if(historyLoading||saving||destroyed)return;
+        taskChecks.forEach(c=>{c.checked=taskAll.checked;if(c.checked)selectedTasks.add(c.dataset.clearSelectId);else selectedTasks.delete(c.dataset.clearSelectId);});
+        updateTaskSelection();
+      };
+      taskChecks.forEach(c=>c.onchange=()=>{
+        if(historyLoading||saving||destroyed)return;
+        if(c.checked)selectedTasks.add(c.dataset.clearSelectId);else selectedTasks.delete(c.dataset.clearSelectId);
+        updateTaskSelection();
+      });
+      clearSelected.onclick=()=>clearTasks(pending.filter(t=>selectedTasks.has(t.id)).map(t=>t.id),clearSelected);
+      updateTaskSelection();
+    }
+    content.querySelectorAll("[data-clear-task]").forEach(b=>b.onclick=()=>clearTasks([b.dataset.clearTask],b));
     content.querySelectorAll("[data-open-action]").forEach(b=>b.onclick=()=>{if(!historyLoading&&!saving)openAction(b.dataset.openAction);});
     const list=content.querySelector("[data-history-list]"),form=content.querySelector("[data-history-filter]"),status=content.querySelector("[data-history-status]"),printButton=content.querySelector("[data-print-selected]");
     list.innerHTML=history.length?`<div class="wsi-history-scroll"><table class="wsi-history-table"><thead><tr><th><label><input type="checkbox" data-select-all> Select all</label></th><th>Date</th><th>Site / project</th><th>Inspector</th><th>Due Friday</th><th>Action</th></tr></thead><tbody>${history.map(t=>`<tr><td><input type="checkbox" data-report-id="${esc(t.id)}" aria-label="Select ${esc(t.site_name)} inspection dated ${dateText(t.inspection_date)}" ${selectedHistory.has(t.id)?"checked":""}></td><td>${dateText(t.inspection_date)}</td><td>${esc(t.site_name)}</td><td>${esc(t.inspector_name)}</td><td>${dateText(t.due_date)}</td><td><button type="button" class="wsi-btn" data-report="${esc(t.id)}">View / print</button></td></tr>`).join("")}</tbody></table></div>`:'<div class="wsi-empty">No completed inspections for this date range.</div>';
@@ -285,7 +323,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
         if(!destroyed)await printRecords(records);
         if(!destroyed)status.textContent="";
       }catch(e){if(!destroyed)status.textContent="Could not print reports: "+e.message;}
-      finally{historyLoading=false;if(!destroyed&&form.isConnected){controls.forEach(c=>c.disabled=false);updateSelection();}}
+      finally{historyLoading=false;if(!destroyed&&form.isConnected){controls.forEach(c=>c.disabled=false);updateSelection();updateTaskSelection();}}
     };
   }
   function closeClearDialog(restoreFocus=true){
@@ -296,32 +334,35 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
     dialog.remove();
     if(restoreFocus&&dialog.returnFocus?.isConnected)dialog.returnFocus.focus();
   }
-  function clearTask(id,button){
+  function clearTasks(ids,button){
     if(!reviewer||saving||destroyed||historyLoading||clearDialog)return;
-    const task=pending.find(t=>t.id===id);if(!task)return;
+    // Freeze the explicit selection. Newly generated tasks cannot join this batch.
+    const wanted=new Set(ids),tasks=pending.filter(t=>wanted.has(t.id));
+    if(!tasks.length)return;
+    const total=tasks.length,plural=total!==1;
+    const taskDescription=t=>`<p class="wsi-clear-site"><b>${esc(t.site_name)}</b><small>Due Friday ${esc(dateText(t.due_date))}</small></p>`;
     const dialog=document.createElement("dialog");
     dialog.className="wsi-clear-dialog";
     dialog.setAttribute("aria-labelledby","wsi-clear-title");
     dialog.returnFocus=button;
-    dialog.innerHTML=`<h3 id="wsi-clear-title">Clear inspection task</h3>
+    dialog.innerHTML=`<h3 id="wsi-clear-title">${plural?`Clear ${total} inspection tasks`:"Clear inspection task"}</h3>
       <form data-clear-form>
-        <p class="wsi-clear-site"><b>${esc(task.site_name)}</b><small>Due Friday ${esc(dateText(task.due_date))}</small></p>
+        ${plural?`<p class="wsi-clear-total">Confirm the selected sites and dates:</p><ul class="wsi-clear-sites">${tasks.map(t=>`<li>${taskDescription(t)}</li>`).join("")}</ul>`:taskDescription(tasks[0])}
         <label class="wsi-field">Reason for clearing<select name="category" required><option value="">Select a reason…</option>${Object.entries(WEEKLY_CLEARANCE_REASONS).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join("")}</select></label>
         <label class="wsi-field"><span data-clear-comment-label>Additional comment (optional)</span><textarea name="comment" rows="3" maxlength="2000" placeholder="Add any details if needed"></textarea></label>
-        <p class="wsi-clear-warning">This clears this weekly inspection task for all Managers and Supervisors. It will be recorded as cleared – not inspected, rather than completed.</p>
+        <p class="wsi-clear-warning">${plural?`The same reason and comment will be applied to all ${total} selected tasks.`:"This clears this weekly inspection task."} The selected ${plural?"tasks will":"task will"} be removed from all Managers’ and Supervisors’ To Do lists and recorded as cleared – not inspected, rather than completed.</p>
         <p class="wsi-clear-status" data-clear-status role="status" aria-live="polite"></p>
-        <div class="wsi-actions"><button type="button" class="wsi-btn secondary" data-clear-cancel>Cancel</button><button type="submit" class="wsi-btn danger">Clear task</button></div>
+        <div class="wsi-actions"><button type="button" class="wsi-btn secondary" data-clear-cancel>Cancel</button><button type="submit" class="wsi-btn danger">${plural?`Clear ${total} tasks`:"Clear task"}</button></div>
       </form>`;
     clearDialog=dialog;
     root.appendChild(dialog);
     const form=dialog.querySelector("[data-clear-form]"),category=form.elements.category,comment=form.elements.comment;
     const status=dialog.querySelector("[data-clear-status]"),cancel=dialog.querySelector("[data-clear-cancel]"),submit=form.querySelector('button[type="submit"]');
     function showStatus(text,error=false){if(destroyed||clearDialog!==dialog)return;status.textContent=text;status.classList.toggle("wsi-error",error);}
-    function setControls(disabled){[category,comment,cancel,submit].forEach(control=>control.disabled=disabled);}
     const updateComment=()=>{
       comment.required=category.value==="other";
       dialog.querySelector("[data-clear-comment-label]").textContent=comment.required?"Other reason (required)":"Additional comment (optional)";
-      comment.placeholder=comment.required?"Explain why this inspection task is being cleared":"Add any details if needed";
+      comment.placeholder=comment.required?"Explain why the selected inspection tasks are being cleared":"Add any details if needed";
       showStatus("");
     };
     category.onchange=updateComment;
@@ -333,28 +374,47 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
       let reason;
       try{reason=weeklyClearanceReason(category.value,comment.value);}
       catch(error){showStatus(error.message,true);return;}
-      saving=true;setControls(true);showStatus("Clearing task…");
+      saving=true;[category,comment,cancel,submit].forEach(control=>control.disabled=true);
+      let confirmed=0,failure=null;
       try{
-        const {data,error}=await supabase.rpc("dgs_clear_weekly_site_inspection_v83",{p_task_id:id,p_reason:reason});
-        if(error)throw error;if(data!==id)throw new Error("The database did not confirm the cleared task.");
+        // Each RPC uses the existing authorization, transaction, audit and review
+        // reconciliation. Process sequentially, stopping at the first uncertainty.
+        for(const task of tasks){
+          if(destroyed)return;
+          showStatus(`Clearing ${confirmed+1} of ${total}…`);
+          try{
+            const {data,error}=await supabase.rpc("dgs_clear_weekly_site_inspection_v83",{p_task_id:task.id,p_reason:reason});
+            if(error)throw error;
+            if(data!==task.id)throw new Error("The database did not confirm the cleared task.");
+            confirmed++;selectedTasks.delete(task.id);
+          }catch(error){
+            failure={task,message:error?.message||"Unknown error"};
+            break;
+          }
+        }
         if(destroyed)return;
-        closeClearDialog(false);
-        try{await load();saving=false;renderList("Task cleared for all Managers and Supervisors.");}
-        catch(error){if(!destroyed)content.innerHTML="<p role='status'>Task cleared, but the list could not refresh. Reopen the module.</p>";}
-      }catch(error){
-        if(destroyed)return;
-        // A dropped response or a simultaneous inspection may already have
-        // resolved the task. Refresh before permitting another attempt.
+        showStatus("Refreshing inspection list…");
         try{
           await load();
           if(destroyed)return;
-          if(!pending.some(t=>t.id===id)){
-            closeClearDialog(false);saving=false;renderList("Task is no longer outstanding. Check task history for the recorded status.");
-          }else{setControls(false);showStatus("Could not clear task: "+error.message,true);}
+          if(failure){
+            // A dropped response or a concurrent inspection can resolve the task
+            // without confirming this clearance. Never count that as our success.
+            const stillOutstanding=pending.some(t=>t.id===failure.task.id);
+            const remaining=tasks.filter(t=>pending.some(p=>p.id===t.id)).length;
+            const unattempted=total-confirmed-1;
+            const details=stillOutstanding?"The task is still outstanding.":"The task is no longer outstanding; check history for its recorded status.";
+            closeClearDialog(false);saving=false;
+            renderList(`${confirmed} of ${total} tasks confirmed cleared. Could not confirm clearance for ${failure.task.site_name} (due ${dateText(failure.task.due_date)}): ${failure.message}. ${details}${unattempted? ` ${unattempted} further task(s) were not attempted.`:""} ${remaining} of the selected tasks remain outstanding. Review the list before retrying.`,true);
+          }else{
+            closeClearDialog(false);saving=false;
+            renderList(plural?`${confirmed} inspection tasks cleared for all Managers and Supervisors.`:"Task cleared for all Managers and Supervisors.");
+          }
         }catch(refreshError){
           if(destroyed)return;
-          setControls(false);submit.disabled=true;
-          showStatus("Could not confirm task clearance. Cancel and reopen the module to check the task before retrying.",true);
+          closeClearDialog(false);
+          const message=`${confirmed} of ${total} tasks confirmed cleared. ${failure?"The remaining clearances were stopped. ":""}Could not refresh the inspection list; reopen the module and check task history before retrying.`;
+          content.innerHTML=`<p class="wsi-error" role="alert">${esc(message)}</p>`;
         }
       }finally{saving=false;}
     };
