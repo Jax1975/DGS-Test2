@@ -1,0 +1,27 @@
+OSTN15 / OSGM15 transformation data
+
+© Copyright and database rights Ordnance Survey Limited 2016, © Crown copyright and database rights Land & Property Services 2016 and/or © Ordnance Survey Ireland, 2016. All rights reserved.
+
+The transformation models are made available under the BSD licence, as specified in Ordnance Survey's Transformations and OSGM15 User Guide (v1.3, November 2020), "Use of the transformation models".
+https://www.ordnancesurvey.co.uk/geodesy-positioning/coordinate-transformations/resources
+Source: https://www.ordnancesurvey.co.uk/documents/resources/OSTN15-OSGM15-DevelopersPack.zip
+Source file: OSTN15_OSGM15_DataFile.txt (2016); losslessly repacked for browser use. No change to the node values or datum flags.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+3. Neither the names of the copyright holders nor the names of contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THE TRANSFORMATION MODELS ARE PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THE TRANSFORMATION MODELS, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+DGS packaging specification:
+8-byte magic: ASCII DGSOS15 followed by byte 0x01.
+876,951 nodes (701 columns × 1251 rows), in original order.
+Each node uses 7 bytes, little-endian:
+uint16 east_shift_mm_minus_80000
+uint16 north_shift_mm_plus_85000
+uint16 geoid_height_mm_minus_40000
+uint8 original_height_datum_flag
+Grid spacing 1000 metres. SHA-256:
+cf88a0d1094d648aa1a8c95ac8dd1435af7a85db21fed0acb830609c5bdeadbf
