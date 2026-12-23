@@ -8,6 +8,7 @@ import { mountSiteRegister } from "./modules/site-register.js?v=83.48";
 import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js?v=83.56";
 import { mountExcavationInspections, readExcavationTasks, readExcavationActions, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.54";
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
+import { mountDrainageCalculator } from "./modules/drainage-calculator.js?v=83.58";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 import { installResponsiveTables, bindResponsiveMenu } from "./modules/responsive-layout.js?v=83.54";
 installResponsiveTables(document.body);
@@ -169,7 +170,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 const ROLES = sortedDropdown(["Super Admin","Admin","Commercial","Estimating","Plant","Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"]);
 const APP_LIST = [
   ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Register"],["site_register","Site Register"],["hire_company_register","Hire/Supply Chain Company"],
-  ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Supervisor Site Inspection"],["excavation_inspections","Excavation Inspection"],["personal_notes","Notes & Reminders"],
+  ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Supervisor Site Inspection"],["excavation_inspections","Excavation Inspection"],["personal_notes","Notes & Reminders"],["drainage_calculator","Drainage Calculator"],
   ["health_safety","Health & Safety"],["risk_assessments","Risk Assessments"],["permit_to_dig","Permit to Dig"],
   ["commercial","Commercial"],["estimating","Estimating"],["design","Design"],
   ["documents","Document Management"],["training","Training & Competency"],["handbook","Company Handbook"],["toolbox_talks","Toolbox Talks"],["user_management","User Management"]
@@ -178,7 +179,7 @@ const fixedModuleAccess = (role, key) => {
   if (key === "dashboard") return true;
   if (key === "user_management") return ["Super Admin","Admin"].includes(role);
   if (key === "plant_management") return ["Super Admin","Admin","Plant","Manager"].includes(role);
-  if (key === "site_register") return ROLES.includes(role);
+  if (key === "site_register" || key === "drainage_calculator") return ROLES.includes(role);
   if (key === "hire_company_register" || key === "personal_notes") return ROLES.includes(role) && role !== "Operator";
   if (key === "site_inspections") return canCompleteWeeklySiteInspection(role) || canReviewWeeklySiteInspection(role);
   return null;
@@ -323,6 +324,7 @@ async function navigate(section) {
   if (section === "site_inspections") return openWeeklySiteInspection();
   if (section === "excavation_inspections") return openExcavationInspection();
   if (section === "personal_notes") return openPersonalNotes();
+  if (section === "drainage_calculator") return openDrainageCalculator();
   if (section === "handbook") return handbookModule();
   if (section === "toolbox_talks") return toolboxTalksModule();
   const label = APP_LIST.find(x => x[0] === section)?.[1] || section;
@@ -1240,6 +1242,14 @@ function setupSignatureCanvas(canvas) {
 function clearSignature(canvas){canvas.getContext("2d").clearRect(0,0,canvas.width,canvas.height);}
 function canvasHasInk(canvas){const d=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;for(let i=3;i<d.length;i+=4)if(d[i]>0)return true;return false;}
 function signatureBlob(canvas){return new Promise(resolve=>canvas.toBlob(resolve,"image/png"));}
+
+function openDrainageCalculator(){
+  if(!profile || profile.status!=="active" || !fixedModuleAccess(profile.role,"drainage_calculator"))return notify("You do not have access to the Drainage Calculator.");
+  currentSection="drainage_calculator";
+  shell('<section class="card"><div id="drainage-calculator-host"></div></section>',"Drainage Calculator");
+  plantForm?.destroy?.();plantForm=null;
+  mountDrainageCalculator("#drainage-calculator-host",{onBack:()=>navigate("dashboard")});
+}
 
 function openPersonalNotes(initialId=null,initialNew=false){
   if(!canUsePersonalNotes())return notify("You do not have access to Notes & Reminders.");
