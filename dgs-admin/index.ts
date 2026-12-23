@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
-const ROLES = ["Super Admin","Admin","Commercial","Estimating","Plant","Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"];
+const ROLES = ["Super Admin","Admin","Commercial","Estimating","Plant","Manager", "Ops Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"];
 const json = (body: unknown, status=200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -29,7 +29,7 @@ Deno.serve(async req => {
     const targetId = body.user_id;
     const toolboxUserActions = ["create_toolbox_session", "save_toolbox_attendees", "get_toolbox_session_attendees", "cancel_toolbox_session", "signoff_toolbox_session", "search_toolbox_users", "get_toolbox_pdf_assets", "create_one_off_toolbox_session", "acknowledge_handbook"];
     const plantCheckUserActions = ["list_plant_supervisors", "list_plant_inspections", "update_plant_inspection", "create_plant_inspection_signoff", "list_my_plant_signoffs", "signoff_plant_inspection", "notify_plant_isolation"];
-    const canEditPlantInspections = ["Super Admin", "Admin", "Plant", "Manager", "Supervisor"].includes(actor.role);
+    const canEditPlantInspections = ["Super Admin", "Admin", "Plant", "Manager", "Ops Manager", "Supervisor"].includes(actor.role);
     const toolboxAdminActions = ["list_tbt_sites", "create_tbt_site", "create_toolbox_talk", "update_toolbox_talk", "archive_toolbox_talk", "assign_toolbox_talk", "remove_toolbox_assignment"];
     const isToolboxAdmin = ["Super Admin", "Admin", "Health & Safety"].includes(actor.role);
     if (!toolboxUserActions.includes(action) && !toolboxAdminActions.includes(action) && !plantCheckUserActions.includes(action) && !isToolboxAdmin) {
@@ -49,13 +49,13 @@ Deno.serve(async req => {
       const { data, error } = await admin.from("dgs_profiles")
         .select("id,full_name,email,role")
         .eq("status", "active").is("deleted_at", null)
-        .in("role", ["Supervisor", "Manager", "Plant"])
+        .in("role", ["Supervisor", "Manager", "Ops Manager", "Plant"])
         .order("full_name", { ascending: true });
       if (error) throw error;
       const candidates = data || [];
       const ids = candidates.map(u => u.id);
       const [{ data: roleRows, error: roleRowsError }, { data: userRows, error: userRowsError }] = await Promise.all([
-        admin.from("dgs_role_permissions").select("role,allowed").eq("app_key", "plant_checks").in("role", ["Supervisor", "Manager", "Plant"]),
+        admin.from("dgs_role_permissions").select("role,allowed").eq("app_key", "plant_checks").in("role", ["Supervisor", "Manager", "Ops Manager", "Plant"]),
         ids.length ? admin.from("dgs_user_permissions").select("user_id,allowed").eq("app_key", "plant_checks").in("user_id", ids) : Promise.resolve({ data: [], error: null })
       ]);
       if (roleRowsError) throw roleRowsError;
@@ -179,7 +179,7 @@ Deno.serve(async req => {
       const { data: supervisor, error: supervisorError } = await admin.from("dgs_profiles")
         .select("id,full_name,role,status").eq("id", supervisorId).is("deleted_at", null).single();
       if (supervisorError) throw supervisorError;
-      if (supervisor.status !== "active" || !["Supervisor", "Manager", "Plant"].includes(supervisor.role)) {
+      if (supervisor.status !== "active" || !["Supervisor", "Manager", "Ops Manager", "Plant"].includes(supervisor.role)) {
         return json({ error: "The selected supervisor is no longer an active authorised user" }, 409);
       }
       if (inspectionData.supervisorTaskId) return json({ success: true, task_id: inspectionData.supervisorTaskId, already_assigned: true });
@@ -375,7 +375,7 @@ Deno.serve(async req => {
     }
 
     if (action === "search_toolbox_users") {
-      if (!isToolboxAdmin && !["Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "Toolbox Talk access required" }, 403);
+      if (!isToolboxAdmin && !["Manager", "Ops Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "Toolbox Talk access required" }, 403);
       const term = String(body.query || "").trim().replace(/[,%()]/g, " ");
       if (term.length < 2) return json({ success: true, users: [] });
       const pattern = `%${term}%`;
@@ -613,7 +613,7 @@ Deno.serve(async req => {
     // Create a standalone one-off TBT. The internal talk row is tagged one_off so it
     // can satisfy the existing foreign keys without appearing in the TBT Library.
     if (action === "create_one_off_toolbox_session") {
-      if (!["Super Admin", "Admin", "Health & Safety", "Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "A manager, supervisor or engineer account is required to record a one-off Toolbox Talk" }, 403);
+      if (!["Super Admin", "Admin", "Health & Safety", "Manager", "Ops Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "A manager, supervisor or engineer account is required to record a one-off Toolbox Talk" }, 403);
       const title = String(body.title || "").trim();
       const siteName = String(body.site_name || "").trim();
       const deliveredOn = String(body.delivered_on || new Date().toISOString().slice(0, 10));
@@ -649,7 +649,7 @@ Deno.serve(async req => {
     // Create the session before any signature is uploaded. Storage RLS uses the
     // session UUID as the first folder in each signature object path.
     if (action === "create_toolbox_session") {
-      if (!["Super Admin", "Admin", "Health & Safety", "Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "A manager, supervisor or engineer account is required to record attendance" }, 403);
+      if (!["Super Admin", "Admin", "Health & Safety", "Manager", "Ops Manager", "Supervisor", "Engineer"].includes(actor.role)) return json({ error: "A manager, supervisor or engineer account is required to record attendance" }, 403);
       const batchId = String(body.batch_id || "");
       const siteName = String(body.site_name || "").trim();
       const deliveredOn = String(body.delivered_on || new Date().toISOString().slice(0, 10));
