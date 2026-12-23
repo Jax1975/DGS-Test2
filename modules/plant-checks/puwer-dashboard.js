@@ -13,6 +13,7 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
     if (!sources.length) return;
     let index = Math.max(0, Math.min(startIndex, sources.length - 1));
     const overlay = document.createElement("div");
+    overlay.className="dgs-puwer-photo-overlay";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.style = "position:fixed;z-index:100200;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:18px";
@@ -186,6 +187,7 @@ export function mountPuwerDashboard(target, { supabase, profile, canManage, onBa
     if(!record||!task||task.assigned_to!==profile?.id||task.status!=="outstanding")return;
     const d=record.inspection_data||{},details=d.details||{},checks=d.checks||{},comments=d.comments||{},photos=d.photos||{};
     const overlay=document.createElement("div");
+    overlay.className="dgs-puwer-signoff-overlay";
     overlay.style="position:fixed;z-index:100000;inset:0;background:#0009;display:flex;align-items:flex-start;justify-content:center;padding:18px;overflow:auto";
     const checkRows=Object.entries(checks).map(([key,value])=>`<tr><td>${esc(inspectionCheckLabel(key, details.plantType))}</td><td>${esc(value)}</td><td>${esc(comments[key]||"")}</td><td>${(photos[key]||[]).map((src,i)=>`<img src="${esc(src)}" alt="Defect photo ${i+1}" style="max-width:110px;max-height:85px;margin:3px;object-fit:contain">`).join("")}</td></tr>`).join("");
     const defects=(d.defects||[]).map(x=>`<tr><td>${esc(x.reference||"")}</td><td>${esc(x.observation||"")}</td></tr>`).join("");
