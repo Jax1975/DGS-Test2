@@ -5,7 +5,7 @@ import { mountPuwerDashboard } from "./modules/plant-checks/puwer-dashboard.js?v
 import { mountPlantRegister } from "./modules/plant-checks/plant-register.js?v=83.53";
 import { mountHireCompanyRegister } from "./modules/hire-company-register.js?v=83.34";
 import { mountSiteRegister } from "./modules/site-register.js?v=83.48";
-import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js?v=83.55";
+import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWeeklySiteInspection, canReceiveWeeklySiteAction } from "./modules/weekly-site-inspections.js?v=83.56";
 import { mountExcavationInspections, readExcavationTasks, readExcavationActions, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.54";
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
