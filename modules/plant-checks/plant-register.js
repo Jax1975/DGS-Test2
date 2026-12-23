@@ -9,7 +9,7 @@ export function mountPlantRegister(target, { supabase, profile, canManageDgs = f
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const plantTypes = sortedDropdown(["Excavator","Dozer","Piling rig","Articulated dump truck (ADT)","Powder silo trailer","Silo","Generator","Pump","Fuel tank / bowser","Vacuum tank","Tractor","Roller","Telehandler","ATV","Loading shovel","Crusher","Screener","Wirtgen / milling machine","Tractor and spreader","Tractor and Stehr dust free stabiliser","Other"]);
   const canEdit = ["Super Admin","Admin","Plant"].includes(profile.role);
-  const isManager = profile.role === "Manager";
+  const isManager = ["Manager","Ops Manager"].includes(profile.role);
   const canViewArchived = canEdit || isManager;
   const canEditAsset = asset => canEdit || (isManager && asset.asset_type === "Hired");
   const managerSave = (record, assetId = null) => supabase.rpc("dgs_manager_save_hired_plant_v8352", {
