@@ -9,7 +9,7 @@ import { mountWeeklySiteInspection, canCompleteWeeklySiteInspection, canReviewWe
 import { mountExcavationInspections, readExcavationTasks, readExcavationActions, dateText as excavationDateText } from "./modules/excavation-inspections.js?v=83.60";
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
 import { mountDrainageCalculator } from "./modules/drainage-calculator.js?v=83.59";
-import { mountSpreadCheck } from "./modules/spread-check.js?v=83.62";
+import { mountSpreadCheck } from "./modules/spread-check.js?v=83.63";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 import { installResponsiveTables, bindResponsiveMenu } from "./modules/responsive-layout.js?v=83.54";
 installResponsiveTables(document.body);
