@@ -22,6 +22,17 @@ export const WEEKLY_SITE_INSPECTION_LABEL = "Supervisor Site Inspection";
 export const canCompleteWeeklySiteInspection = role => ["Manager","Supervisor"].includes(role);
 export const canReviewWeeklySiteInspection = role => ["Super Admin","Admin","Health & Safety"].includes(role);
 export const canReceiveWeeklySiteAction = role => ["Manager","Supervisor","Health & Safety"].includes(role);
+export const WEEKLY_CLEARANCE_REASONS = Object.freeze({site_closed:"Site closed",not_operational:"Not operational",other:"Other reason"});
+// Preserve the existing text audit field and its 2,000-character limit.
+export function weeklyClearanceReason(category,comment=""){
+  if(!Object.hasOwn(WEEKLY_CLEARANCE_REASONS,category))throw new Error("Select a reason for clearing this task.");
+  const details=String(comment??"").trim();
+  if(category==="other"&&!details)throw new Error("Enter the other reason before clearing this task.");
+  const reason=WEEKLY_CLEARANCE_REASONS[category]+(details?" – "+details:"");
+  if(reason.length>2000)throw new Error("Shorten the comment so the full reason is no more than 2,000 characters.");
+  return reason;
+}
+
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const actionFields="id,inspection_id,item,site_name,question,action_text,assigned_to,assigned_name,assigned_role,assigned_by_name,due_date,status,created_at,completed_name,completed_at,completion_note";
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -82,6 +93,9 @@ const style=`
 .wsi [hidden]{display:none!important}.wsi-check.wsi-missing{background:#fff5f4;border:1px solid #e1a39e;border-left:4px solid #b72d25;border-radius:8px;padding:12px;margin:12px 0}.wsi-check.wsi-missing legend{color:#a22c24}.wsi-field.wsi-missing,.wsi-missing-label{color:#9d2c24}.wsi input.wsi-missing,.wsi textarea.wsi-missing,.wsi select.wsi-missing,.wsi-signature.wsi-missing,.wsi-option.wsi-missing{border:2px solid #b72d25!important;background:#fff5f4!important}.wsi-signature.wsi-missing{background:#fff!important}.wsi-action-card{border:1px solid #e1b0aa;border-radius:9px;padding:12px;margin:10px 0;background:#fff8f7}.wsi-action-card .wsi-grid{margin-top:10px}.wsi-action-card .wsi-option{margin-top:8px}.wsi-action-info{white-space:pre-wrap;overflow-wrap:anywhere}.wsi-action-summary{margin-top:20px}.wsi-action-row{align-items:flex-start}.wsi-action-row>div:first-child{flex:1 1 320px}.wsi-confirmation{margin:12px 0}
 
 
+
+.wsi-clear-dialog{box-sizing:border-box;width:min(490px,calc(100% - 20px));max-width:calc(100% - 20px);max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);overflow:auto;overscroll-behavior:contain;border:1px solid #b9c9bf;border-radius:12px;padding:18px;background:#fff;color:#17251d}.wsi-clear-dialog::backdrop{background:#0b211ab8}.wsi-clear-dialog h3{margin:0 0 12px}.wsi-clear-dialog form{display:grid;gap:12px;min-width:0}.wsi-clear-dialog .wsi-field{min-width:0}.wsi-clear-dialog .wsi-field input,.wsi-clear-dialog select,.wsi-clear-dialog textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.wsi-clear-dialog .wsi-clear-warning{background:#fff5f4;color:#862c26;border:1px solid #e6b8b5;border-radius:7px;padding:10px;font-size:13px;line-height:1.45;margin:0}.wsi-clear-dialog .wsi-clear-status{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.wsi-clear-dialog .wsi-clear-status:empty{display:none}.wsi-clear-dialog .wsi-actions{justify-content:flex-end;flex-wrap:wrap}.wsi-clear-dialog .wsi-btn,.wsi-clear-dialog select{min-height:44px}.wsi-clear-dialog textarea{resize:vertical;min-height:76px}.wsi-clear-dialog .wsi-clear-site{overflow-wrap:anywhere;margin:0;line-height:1.5}.wsi-clear-dialog .wsi-clear-site small{display:block;color:#52665a;font-size:13px}.wsi-clear-dialog :is(select,textarea){font-size:16px}
+@media screen and (max-width:600px){.wsi-clear-dialog{padding:12px}.wsi-clear-dialog .wsi-actions>*{flex:1 1 auto}}
 @media(max-width:600px){.wsi-filter-grid,.wsi-grid{grid-template-columns:1fr}.wsi-box{padding:12px}.wsi-row .wsi-btn{min-height:40px}.wsi-report table{font-size:11px}.wsi-report td,.wsi-report th{padding:5px}}
 @media print{body.wsi-print-active> *:not(#wsi-print-root){display:none!important}body.wsi-print-active{background:#fff!important;color:#17251d!important}#wsi-print-root{display:block!important;background:white!important;color:#17251d!important;padding:0!important}#wsi-print-root table{width:100%;border-collapse:collapse;font-size:10pt}#wsi-print-root td,#wsi-print-root th{border:1px solid #bbb;padding:5px;text-align:left;vertical-align:top}#wsi-print-root tr{break-inside:avoid}#wsi-print-root .wsi-report+.wsi-report{break-before:page;margin-top:0}#wsi-print-root .wsi-evidence-heading{break-after:avoid}#wsi-print-root h2,#wsi-print-root h3{break-after:avoid}#wsi-print-root .wsi-photos{display:grid;grid-template-columns:1fr 1fr;gap:10px}#wsi-print-root .wsi-photos figure{break-inside:avoid}#wsi-print-root .wsi-photos img{width:100%;height:auto;max-height:260px;object-fit:contain}#wsi-print-root .wsi-report-signature{max-width:340px;max-height:110px}#wsi-print-root .wsi-pre{white-space:pre-wrap}#wsi-print-root .wsi-report-heading img{width:65px}#wsi-print-root .wsi-report-heading{display:flex;align-items:center;gap:10px}}
 `;
@@ -152,7 +166,7 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
   if(!root||!supabase||!profile||profile.status!=="active")throw new Error("Inspection access requires an active account.");
   const writer=canCompleteWeeklySiteInspection(profile.role),reviewer=canReviewWeeklySiteInspection(profile.role);
   if(!writer&&!reviewer)throw new Error("This role cannot access supervisor inspections.");
-  let destroyed=false,request=0,dirty=false,saving=false,printRoot=null,printCleanup=null;
+  let destroyed=false,request=0,dirty=false,saving=false,printRoot=null,printCleanup=null,clearDialog=null;
   let pending=[],history=[],cleared=[],paused=[],sites=[],outstandingActions=[],actionError="",latestTask=initialTaskId,historyError="",historyLoading=false;
   const reviewDue=reviewer&&/^\d{4}-\d{2}-\d{2}$/.test(initialReviewDue||"")?initialReviewDue:null;
   let historyFilters=reviewDue?{from:daysBefore(reviewDue,4),to:reviewDue,site:"",basis:"due"}:{from:daysBefore(ukToday(),30),to:ukToday(),site:"",basis:"actual"};
@@ -274,21 +288,77 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
       finally{historyLoading=false;if(!destroyed&&form.isConnected){controls.forEach(c=>c.disabled=false);updateSelection();}}
     };
   }
-  async function clearTask(id,button){
-    if(!reviewer||saving||destroyed)return;
+  function closeClearDialog(restoreFocus=true){
+    const dialog=clearDialog;
+    if(!dialog)return;
+    clearDialog=null;
+    dialog.close();
+    dialog.remove();
+    if(restoreFocus&&dialog.returnFocus?.isConnected)dialog.returnFocus.focus();
+  }
+  function clearTask(id,button){
+    if(!reviewer||saving||destroyed||historyLoading||clearDialog)return;
     const task=pending.find(t=>t.id===id);if(!task)return;
-    const reason=window.prompt(`Reason for clearing the inspection task for ${task.site_name} (due ${dateText(task.due_date)}):`);
-    if(reason===null)return;
-    if(!reason.trim()||reason.trim().length>2000){window.alert("Enter a reason of 1–2000 characters.");return;}
-    if(!window.confirm("Clear this task for all Managers and Supervisors? It will remain in history as cleared, not completed."))return;
-    saving=true;button.disabled=true;
-    try{
-      const {data,error}=await supabase.rpc("dgs_clear_weekly_site_inspection_v83",{p_task_id:id,p_reason:reason.trim()});
-      if(error)throw error;if(data!==id)throw new Error("The database did not confirm the cleared task.");
-      try{await load();renderList("Task cleared for all Managers and Supervisors.");}
-      catch(e){if(!destroyed)content.innerHTML="<p role='status'>Task cleared, but the list could not refresh. Reopen the module.</p>";}
-    }catch(e){window.alert("Could not clear task: "+e.message);try{await load();renderList();}catch{button.disabled=false;}}
-    finally{saving=false;}
+    const dialog=document.createElement("dialog");
+    dialog.className="wsi-clear-dialog";
+    dialog.setAttribute("aria-labelledby","wsi-clear-title");
+    dialog.returnFocus=button;
+    dialog.innerHTML=`<h3 id="wsi-clear-title">Clear inspection task</h3>
+      <form data-clear-form>
+        <p class="wsi-clear-site"><b>${esc(task.site_name)}</b><small>Due Friday ${esc(dateText(task.due_date))}</small></p>
+        <label class="wsi-field">Reason for clearing<select name="category" required><option value="">Select a reason…</option>${Object.entries(WEEKLY_CLEARANCE_REASONS).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join("")}</select></label>
+        <label class="wsi-field"><span data-clear-comment-label>Additional comment (optional)</span><textarea name="comment" rows="3" maxlength="2000" placeholder="Add any details if needed"></textarea></label>
+        <p class="wsi-clear-warning">This clears this weekly inspection task for all Managers and Supervisors. It will be recorded as cleared – not inspected, rather than completed.</p>
+        <p class="wsi-clear-status" data-clear-status role="status" aria-live="polite"></p>
+        <div class="wsi-actions"><button type="button" class="wsi-btn secondary" data-clear-cancel>Cancel</button><button type="submit" class="wsi-btn danger">Clear task</button></div>
+      </form>`;
+    clearDialog=dialog;
+    root.appendChild(dialog);
+    const form=dialog.querySelector("[data-clear-form]"),category=form.elements.category,comment=form.elements.comment;
+    const status=dialog.querySelector("[data-clear-status]"),cancel=dialog.querySelector("[data-clear-cancel]"),submit=form.querySelector('button[type="submit"]');
+    function showStatus(text,error=false){if(destroyed||clearDialog!==dialog)return;status.textContent=text;status.classList.toggle("wsi-error",error);}
+    function setControls(disabled){[category,comment,cancel,submit].forEach(control=>control.disabled=disabled);}
+    const updateComment=()=>{
+      comment.required=category.value==="other";
+      dialog.querySelector("[data-clear-comment-label]").textContent=comment.required?"Other reason (required)":"Additional comment (optional)";
+      comment.placeholder=comment.required?"Explain why this inspection task is being cleared":"Add any details if needed";
+      showStatus("");
+    };
+    category.onchange=updateComment;
+    cancel.onclick=()=>{if(!saving)closeClearDialog();};
+    dialog.addEventListener("cancel",e=>{e.preventDefault();if(!saving)closeClearDialog();});
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(!reviewer||saving||destroyed||clearDialog!==dialog)return;
+      let reason;
+      try{reason=weeklyClearanceReason(category.value,comment.value);}
+      catch(error){showStatus(error.message,true);return;}
+      saving=true;setControls(true);showStatus("Clearing task…");
+      try{
+        const {data,error}=await supabase.rpc("dgs_clear_weekly_site_inspection_v83",{p_task_id:id,p_reason:reason});
+        if(error)throw error;if(data!==id)throw new Error("The database did not confirm the cleared task.");
+        if(destroyed)return;
+        closeClearDialog(false);
+        try{await load();saving=false;renderList("Task cleared for all Managers and Supervisors.");}
+        catch(error){if(!destroyed)content.innerHTML="<p role='status'>Task cleared, but the list could not refresh. Reopen the module.</p>";}
+      }catch(error){
+        if(destroyed)return;
+        // A dropped response or a simultaneous inspection may already have
+        // resolved the task. Refresh before permitting another attempt.
+        try{
+          await load();
+          if(destroyed)return;
+          if(!pending.some(t=>t.id===id)){
+            closeClearDialog(false);saving=false;renderList("Task is no longer outstanding. Check task history for the recorded status.");
+          }else{setControls(false);showStatus("Could not clear task: "+error.message,true);}
+        }catch(refreshError){
+          if(destroyed)return;
+          setControls(false);submit.disabled=true;
+          showStatus("Could not confirm task clearance. Cancel and reopen the module to check the task before retrying.",true);
+        }
+      }finally{saving=false;}
+    };
+    dialog.showModal();category.focus();
   }
   function renderForm(task){
     if(!writer||destroyed)return;
@@ -515,5 +585,5 @@ export function mountWeeklySiteInspection(target,{supabase,profile,onBack,initia
     }catch(e){if(!destroyed&&token===request){content.innerHTML=`<p class="wsi-error">${esc(e.message)}</p><button type="button" class="wsi-btn secondary" data-list>Back to inspections</button>`;content.querySelector("[data-list]").onclick=()=>renderList();}}
   }
   (async()=>{try{await load();if(destroyed)return;const task=writer&&pending.find(t=>t.id===latestTask);latestTask=null;if(initialActionId)await openAction(initialActionId);else if(task)renderForm(task);else{renderList();if(reviewDue)content.querySelector("[data-history-filter]")?.closest("section")?.scrollIntoView({block:"start",behavior:"smooth"});}}catch(e){if(!destroyed)content.innerHTML=`<p class="wsi-error" role="alert">Could not load inspections: ${esc(e.message)}</p>`;}})();
-  return {hasUnsavedChanges:()=>dirty, isSubmitting:()=>saving, destroy:()=>{destroyed=true;request++;printCleanup?.();root.innerHTML="";}};
+  return {hasUnsavedChanges:()=>dirty, isSubmitting:()=>saving, destroy:()=>{destroyed=true;request++;closeClearDialog(false);printCleanup?.();root.innerHTML="";}};
 }
