@@ -10,7 +10,7 @@ import { mountExcavationInspections, readExcavationTasks, readExcavationActions,
 import { mountPersonalNotes, readPersonalNotes, completePersonalNote, noteReminderDue, formatNoteDate } from "./modules/personal-notes.js?v=83.46";
 import { mountDrainageCalculator } from "./modules/drainage-calculator.js?v=83.59";
 import { mountClientSheqReport } from "./modules/client-sheq-report.js?v=83.64";
-import { mountXYZConverter } from "./modules/xyz-converter.js?v=83.65";
+import { mountXYZConverter } from "./modules/xyz-converter.js?v=83.66";
 import { mountSpreadCheck } from "./modules/spread-check.js?v=83.63";
 import { compareDropdown, sortedDropdown, compareTalks } from "./modules/dropdown-sort.js";
 import { installResponsiveTables, bindResponsiveMenu } from "./modules/responsive-layout.js?v=83.54";
@@ -173,7 +173,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 const ROLES = sortedDropdown(["Super Admin","Admin","Commercial","Estimating","Plant","Manager", "Ops Manager","Supervisor","Cabin Team","Engineer","Operator","office","Design Team","Client","Health & Safety"]);
 const APP_LIST = [
   ["dashboard","Dashboard"],["plant_checks","PUWER Plant Checks"],["plant_management","Plant Register"],["site_register","Site Register"],["hire_company_register","Hire/Supply Chain Company"],
-  ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Supervisor Site Inspection"],["excavation_inspections","Excavation Inspection"],["personal_notes","Notes & Reminders"],["drainage_calculator","Drainage Calculator"],["spread_check","Spread Check"],["client_sheq_report","Client SHEQ Report"],["xyz_converter","XYZ to Long/Lat/Elevation"],
+  ["mileage","Mileage Tracking"],["daily_diaries","Daily Diaries"],["site_inspections","Supervisor Site Inspection"],["excavation_inspections","Excavation Inspection"],["personal_notes","Notes & Reminders"],["drainage_calculator","Drainage Calculator"],["spread_check","Spread Check"],["client_sheq_report","Client SHEQ Report"],["xyz_converter","XYZ to Lat/Long/Elevation"],
   ["health_safety","Health & Safety"],["risk_assessments","Risk Assessments"],["permit_to_dig","Permit to Dig"],
   ["commercial","Commercial"],["estimating","Estimating"],["design","Design"],
   ["documents","Document Management"],["training","Training & Competency"],["handbook","Company Handbook"],["toolbox_talks","Toolbox Talks"],["user_management","User Management"]
@@ -1307,9 +1307,9 @@ function openClientSheqReport(){
 }
 
 function openXYZConverter(){
-  if(!profile || profile.status!=="active" || permissions.xyz_converter!==true)return notify("You do not have access to XYZ to Long/Lat/Elevation.");
+  if(!profile || profile.status!=="active" || permissions.xyz_converter!==true)return notify("You do not have access to XYZ to Lat/Long/Elevation.");
   currentSection="xyz_converter";
-  shell('<section class="card"><div id="xyz-converter-host"></div></section>',"XYZ to Long/Lat/Elevation");
+  shell('<section class="card"><div id="xyz-converter-host"></div></section>',"XYZ to Lat/Long/Elevation");
   plantForm?.destroy?.();plantForm=null;
   mountXYZConverter("#xyz-converter-host",{onBack:()=>navigate("dashboard")});
 }
