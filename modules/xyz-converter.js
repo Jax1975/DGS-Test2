@@ -38,7 +38,7 @@ export function decodeGrid(buffer){
   const grid=new DataView(buffer);
   if(grid.byteLength!==HEADER+COLUMNS*ROWS*STRIDE||
     String.fromCharCode(...new Uint8Array(buffer,0,7))!=="DGSOS15"||grid.getUint8(7)!==1)
-    throw new Error("The OSTN15/OSGM15 data file is missing or invalid. Ask DGS support to check the V83.66 installation.");
+    throw new Error("The OSTN15/OSGM15 data file is missing or invalid. Ask DGS support to check the V83.67 installation.");
   return grid;
 }
 let gridPromise;
@@ -48,7 +48,7 @@ export async function loadGrid(){
       let response;
       try{response=await fetch(GRID_URL,{cache:"force-cache"});}
       catch{throw new Error("Unable to load the OSTN15/OSGM15 grid. Connect to the internet and try again.");}
-      if(!response.ok)throw new Error("The OSTN15/OSGM15 grid could not be loaded. Check that the V83.66 asset was uploaded.");
+      if(!response.ok)throw new Error("The OSTN15/OSGM15 grid could not be loaded. Check that the V83.67 asset was uploaded.");
       const buffer=await response.arrayBuffer(),grid=decodeGrid(buffer);
       if(!globalThis.crypto?.subtle)throw new Error("A secure connection is required to verify the transformation data.");
       const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buffer)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -140,6 +140,47 @@ export function globalToXYZ(grid,{latitude,longitude,ellipsoidalHeight}){
   return {latitude:lat,longitude:lon,easting:p.easting+s.eastShift,northing:p.northing+s.northShift,
     elevation:h===null?null:h-s.geoid,ellipsoidalHeight:h,geoid:s.geoid,flag:s.flag,datum:datumText(s.flag)};
 }
+/** Convert explicit unsigned DMS fields and hemisphere to signed decimal degrees.
+ * Direction is required even for zero degrees (e.g. 0° 7′ 11.732″ W).
+ * Never round the input to the display precision before the OSTN15 projection.
+ */
+export function fromDMS(axis,{degrees,minutes,seconds,direction}){
+  if(!["latitude","longitude"].includes(axis))throw new CoordinateError("Invalid coordinate axis.");
+  const label=axis==="latitude"?"Latitude":"Longitude",max=axis==="latitude"?90:180;
+  const names={degrees:axis+"Degrees",minutes:axis+"Minutes",seconds:axis+"Seconds",direction:axis+"Direction"};
+  const unsigned=(raw,part)=>{
+    const text=String(raw??"").trim();
+    const v=number(text,label.toLowerCase()+" "+part,false,names[part]);
+    if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text))
+      throw new CoordinateError(label+" "+part+" must be unsigned; choose the direction separately.",names[part]);
+    return v;
+  };
+  const d=unsigned(degrees,"degrees"),m=unsigned(minutes,"minutes"),sec=unsigned(seconds,"seconds");
+  if(!Number.isInteger(d)||d<0||d>max)
+    throw new CoordinateError(label+" degrees must be a whole number from 0 to "+max+".",names.degrees);
+  if(!Number.isInteger(m)||m<0||m>=60)
+    throw new CoordinateError(label+" minutes must be a whole number from 0 to 59.",names.minutes);
+  if(sec<0||sec>=60)
+    throw new CoordinateError(label+" seconds must be at least 0 and less than 60.",names.seconds);
+  if(d===max&&m!==0)throw new CoordinateError(label+" "+max+"° must have zero minutes and seconds.",names.minutes);
+  if(d===max&&sec!==0)throw new CoordinateError(label+" "+max+"° must have zero minutes and seconds.",names.seconds);
+  const allowed=axis==="latitude"?["N","S"]:["E","W"];
+  if(!allowed.includes(direction))throw new CoordinateError("Select "+label.toLowerCase()+" direction ("+allowed.join(" or ")+").",names.direction);
+  const magnitude=d+m/60+sec/3600;
+  return direction==="S"||direction==="W"?-magnitude:magnitude;
+}
+function parseReverseInputs(values,format){
+  if(format==="dms"){
+    for(const axis of ["latitude","longitude"]){
+      const result=fromDMS(axis,{degrees:values[axis+"Degrees"],minutes:values[axis+"Minutes"],seconds:values[axis+"Seconds"],direction:values[axis+"Direction"]});
+      // Plain decimal string avoids scientific notation in the existing numeric parser.
+      values[axis]=result.toFixed(15);
+    }
+  }
+  const lat=number(values.latitude,"latitude",false,"latitude"),lon=number(values.longitude,"longitude",false,"longitude");
+  projectETRS89(lat,lon);height(values.ellipsoidalHeight,"ellipsoidalHeight");
+  return values;
+}
 export function toDMS(value,axis){
   if(!Number.isFinite(value)||!["latitude","longitude"].includes(axis)||Math.abs(value)>(axis==="latitude"?90:180))
     throw new CoordinateError("Invalid coordinate.");
@@ -180,6 +221,16 @@ const style=`
 .xy-wrap .primary{background:#176b43!important;color:white!important;border:1px solid #176b43!important}
 .xy-tabs button[aria-pressed=true]{background:#125334!important;box-shadow:inset 0 0 0 2px #b4ddc6}
 .xy-tabs button[aria-pressed=false]{background:#176b43!important}
+.xy-format-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.xy-format-tabs button{flex:1 1 180px}
+.xy-format-tabs button[aria-pressed=true]{background:#125334!important;box-shadow:inset 0 0 0 2px #b4ddc6}
+.xy-format-tabs button[aria-pressed=false]{background:#176b43!important}
+.xy-dms-group{min-width:0;display:grid;gap:8px;border:0;padding:0;margin:0}
+.xy-dms-group legend{font-size:14px;font-weight:700;margin-bottom:7px;padding:0}
+.xy-dms-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(67px,.9fr);gap:7px;min-width:0}
+.xy-dms-fields .xy-field{font-size:12px}
+.xy-dms-fields input,.xy-dms-fields select{padding:8px 6px}
+@media(max-width:420px){.xy-dms-fields{grid-template-columns:repeat(3,minmax(0,1fr))}.xy-dms-fields .xy-direction{grid-column:1/-1}}
 .xy-wrap form{display:grid;gap:14px;margin:0}
 .xy-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .xy-field{display:grid;gap:5px;font-size:14px;font-weight:600;min-width:0}
@@ -200,6 +251,16 @@ const style=`
 @media(max-width:700px){.xy-fields,.xy-metrics{grid-template-columns:minmax(0,1fr)}.xy-actions>*{flex:1 1 auto}.xy-panel,.xy-results{padding:12px}}
 `;
 const field=(name,label,placeholder,required=false)=>`<label class="xy-field">${label}<input type="text" name="${name}" inputmode="decimal" autocomplete="off" placeholder="${placeholder}" ${required?'aria-required="true"':""}></label>`;
+function dmsFields(axis){
+  const lat=axis==="latitude",label=lat?"Latitude":"Longitude";
+  const input=(part,title,placeholder,keyboard)=>`<label class="xy-field">${title}<input type="text" name="${axis+part}" inputmode="${keyboard}" autocomplete="off" placeholder="${placeholder}" aria-required="true" disabled></label>`;
+  return `<fieldset class="xy-dms-group"><legend>${label}</legend><div class="xy-dms-fields">
+    ${input("Degrees","Degrees (°)",lat?"51":"0","numeric")}
+    ${input("Minutes","Minutes (′)",lat?"29":"07","numeric")}
+    ${input("Seconds","Seconds (″)",lat?"21.716":"11.732","decimal")}
+    <label class="xy-field xy-direction">Direction<select name="${axis}Direction" aria-required="true" disabled><option value="">Select</option><option value="${lat?"N":"E"}">${lat?"N":"E"}</option><option value="${lat?"S":"W"}">${lat?"S":"W"}</option></select></label>
+  </div></fieldset>`;
+}
 function datumInput(){
   return `<label class="xy-field">Input elevation datum<select name="datum">${Object.entries(DATUMS).map(([flag,label])=>`<option value="${flag}">${esc(label)}</option>`).join("")}</select></label>`;
 }
@@ -217,11 +278,20 @@ export function mountXYZConverter(target,{onBack,gridLoader=loadGrid}={}){
     ${datumInput()}
     </div><p class="xy-note">Enter the actual surveyed level in the selected vertical datum, normally ODN (AOD) on mainland Great Britain. Leave Z blank for horizontal conversion only. Do not enter an arbitrary site datum.</p><div class="xy-actions"><button type="submit" class="btn primary">Convert Coordinates</button><button type="button" class="btn secondary" data-reset>Clear / Reset</button></div></form>
     <p class="xy-error" role="alert" data-error hidden></p><p class="xy-note" role="status" data-status></p><section class="xy-results" aria-live="polite" data-results hidden></section></section>
-    <section class="xy-panel" data-panel="reverse" hidden><h3>Input – ETRS89 geographic coordinates</h3><form data-form="reverse" novalidate><div class="xy-fields">
-    ${field("latitude","Latitude – decimal degrees","e.g. 51.48936565",true)}
-    ${field("longitude","Longitude – decimal degrees","e.g. -0.11992557",true)}
-    ${field("ellipsoidalHeight","Global ellipsoidal height – metres (optional)","e.g. 66.057")}
-    </div><p class="xy-note">Use negative longitude west of Greenwich. Height must be relative to the ETRS89 / GRS80 ellipsoid, not a map altitude or height above sea level. Leave height blank for horizontal conversion only.</p><div class="xy-actions"><button type="submit" class="btn primary">Convert Coordinates</button><button type="button" class="btn secondary" data-reset>Clear / Reset</button></div></form>
+    <section class="xy-panel" data-panel="reverse" hidden><h3>Input – ETRS89 geographic coordinates</h3><form data-form="reverse" novalidate>
+    <div class="xy-format-tabs" role="group" aria-label="Coordinate input format"><button type="button" class="btn primary" data-format="decimal" aria-pressed="true">Decimal Degrees (DD)</button><button type="button" class="btn primary" data-format="dms" aria-pressed="false">Degrees, Minutes &amp; Seconds (DMS)</button></div>
+    <div class="xy-fields" data-coordinate-format="decimal">
+      ${field("latitude","Latitude – decimal degrees","e.g. 51.48936565",true)}
+      ${field("longitude","Longitude – decimal degrees","e.g. -0.11992557",true)}
+    </div>
+    <div class="xy-fields" data-coordinate-format="dms" hidden>
+      ${dmsFields("latitude")}
+      ${dmsFields("longitude")}
+    </div>
+    <p class="xy-note" data-format-note="decimal">Use negative longitude west of Greenwich.</p>
+    <p class="xy-note" data-format-note="dms" hidden>Enter non-negative values (degrees and minutes as whole numbers, seconds may include decimals). Select N/S and E/W, including for zero degrees. Minutes and seconds must be less than 60.</p>
+    <div class="xy-fields">${field("ellipsoidalHeight","Global ellipsoidal height – metres (optional)","e.g. 66.057")}</div>
+    <p class="xy-note">Height must be relative to the ETRS89 / GRS80 ellipsoid, not a map altitude or height above sea level. Leave height blank for horizontal conversion only.</p><div class="xy-actions"><button type="submit" class="btn primary">Convert Coordinates</button><button type="button" class="btn secondary" data-reset>Clear / Reset</button></div></form>
     <p class="xy-error" role="alert" data-error hidden></p><p class="xy-note" role="status" data-status></p><section class="xy-results" aria-live="polite" data-results hidden></section></section>
     <p class="xy-note"><strong>Accuracy:</strong> ETRS89 is suitable for ordinary WGS84 map display, but is not identical to current-epoch WGS84 for precise surveying. Display rounding is not a statement of survey accuracy. Verify critical setting-out coordinates against approved survey control. Conversion occurs on this device; opening Google Maps sends the position to Google.</p>
     <p class="xy-credit">© Copyright and database rights Ordnance Survey Limited 2016, © Crown copyright and database rights Land &amp; Property Services 2016 and/or © Ordnance Survey Ireland, 2016. All rights reserved. <a href="assets/OSTN15-OSGM15-LICENSE.txt" target="_blank" rel="noopener noreferrer">Model licence</a> · <a href="https://www.ordnancesurvey.co.uk/geodesy-positioning/coordinate-transformations/resources" target="_blank" rel="noopener noreferrer">OS transformation resources</a>.</p>
@@ -231,7 +301,7 @@ export function mountXYZConverter(target,{onBack,gridLoader=loadGrid}={}){
   for(const name of ["forward","reverse"]){
     const panel=root.querySelector(`[data-panel="${name}"]`);
     const form=panel.querySelector("form"),status=panel.querySelector("[data-status]"),error=panel.querySelector("[data-error]"),results=panel.querySelector("[data-results]"),submit=form.querySelector("[type=submit]");
-    let revision=0,last=null;
+    let revision=0,last=null,coordinateFormat="decimal";
     function clear(){
       revision++;last=null;
       error.hidden=true;error.textContent="";status.textContent="";results.hidden=true;results.innerHTML="";
@@ -241,7 +311,21 @@ export function mountXYZConverter(target,{onBack,gridLoader=loadGrid}={}){
     states[name]={clear,panel};
     form.addEventListener("input",clear);
     form.addEventListener("change",clear);
-    panel.querySelector("[data-reset]").onclick=()=>{form.reset();clear();form.querySelector("input").focus();};
+    if(name==="reverse"){
+      for(const button of form.querySelectorAll("[data-format]"))button.onclick=()=>{
+        if(button.dataset.format===coordinateFormat)return;
+        coordinateFormat=button.dataset.format;
+        for(const b of form.querySelectorAll("[data-format]"))b.setAttribute("aria-pressed",String(b.dataset.format===coordinateFormat));
+        for(const group of form.querySelectorAll("[data-coordinate-format]")){
+          const active=group.dataset.coordinateFormat===coordinateFormat;
+          group.hidden=!active;
+          for(const input of group.querySelectorAll("input,select"))input.disabled=!active;
+        }
+        for(const note of form.querySelectorAll("[data-format-note]"))note.hidden=note.dataset.formatNote!==coordinateFormat;
+        clear();
+      };
+    }
+    panel.querySelector("[data-reset]").onclick=()=>{form.reset();clear();form.querySelector("input:not([disabled])")?.focus();};
     form.onsubmit=async e=>{
       e.preventDefault();clear();
       const stamp=revision;
@@ -251,8 +335,7 @@ export function mountXYZConverter(target,{onBack,gridLoader=loadGrid}={}){
         if(name==="forward"){
           number(value.easting,"Easting (X)",false,"easting");number(value.northing,"Northing (Y)",false,"northing");height(value.elevation,"elevation");
         }else{
-          const lat=number(value.latitude,"latitude",false,"latitude"),lon=number(value.longitude,"longitude",false,"longitude");
-          projectETRS89(lat,lon);height(value.ellipsoidalHeight,"ellipsoidalHeight");
+          parseReverseInputs(value,coordinateFormat);
         }
         submit.disabled=true;status.textContent="Loading and verifying OSTN15 / OSGM15 data…";
         const grid=await gridLoader();
